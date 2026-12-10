@@ -365,6 +365,94 @@ async fn https_nginx_et_apache() {
     orch.supervisor().stop_all().await;
 }
 
+/// Création de sites en un clic (WordPress, Laravel, Symfony, vide) avec un vrai MariaDB,
+/// servis par nginx ; retour en arrière complet si une étape échoue.
+#[tokio::test]
+#[ignore]
+async fn creation_de_sites_reelle() {
+    use rustserv_core::creation::{self, BaseCible, Demande, Modele};
+    use rustserv_core::orchestrator::{Group, Orchestrator};
+    let paths = Paths::new(racine());
+    paths.ensure_layout().unwrap();
+    let cat = Catalog::embedded().unwrap();
+    let inst = Installer::new(paths.clone()).unwrap();
+    for (id, b) in [("nginx", None), ("php", Some("8.3")), ("mariadb", None)] {
+        installe(&inst, &cat, id, b).await;
+    }
+    let noms = ["cree-wp", "cree-laravel", "cree-symfony", "cree-vide", "cree-echec"];
+    for n in noms {
+        let _ = std::fs::remove_dir_all(paths.www().join(n));
+    }
+    let mut settings = Settings::default();
+    settings.ports.http = libre();
+    settings.ports.mariadb = libre();
+    let http = settings.ports.http;
+    let installed = inst.installed().unwrap();
+    let orch = Orchestrator::new(paths.clone(), Supervisor::new().unwrap());
+    orch.start(Group::Mariadb, &settings, &installed).await.unwrap_or_else(|e| panic!("{e}\n{}", e.params()));
+    let (base, client) = {
+        let st = Stack::new(&paths, &settings, &installed);
+        let pkg = st.default_site_db().unwrap().clone();
+        let client = st.db_client(&pkg).unwrap();
+        (BaseCible { moteur: Stack::moteur_de(&pkg), version: pkg.version.clone(), port: settings.ports.mariadb, client: client.clone() }, client)
+    };
+    // Bases laissées par un essai précédent.
+    for b in ["cree_wp", "cree_laravel", "cree_symfony"] {
+        let _ = rustserv_core::migration::run::supprimer_base(&client, base.moteur, base.port, b).await;
+    }
+
+    let demande = |nom: &str, modele| Demande { nom: nom.into(), modele, titre: Some("Mon blog de test".into()), admin: None, mot_de_passe: None, email: None };
+    let etapes = std::sync::Mutex::new(Vec::new());
+    let progression = |e| etapes.lock().unwrap().push(e);
+    let mut resultats = Vec::new();
+    for (nom, modele) in [("cree-vide", Modele::Vide), ("cree-wp", Modele::Wordpress), ("cree-laravel", Modele::Laravel), ("cree-symfony", Modele::Symfony)] {
+        let debut = std::time::Instant::now();
+        let url = format!("http://{nom}.test:{http}");
+        let r = creation::creer(&paths, &settings, &inst, &cat, &demande(nom, modele), modele.avec_base().then_some(&base), &url, &progression)
+            .await
+            .unwrap_or_else(|e| panic!("{nom} : {e}\n{}", e.params()));
+        println!("{nom} créé en {:.0} s : base {:?}, admin {:?} / {:?}", debut.elapsed().as_secs_f32(), r.base, r.admin, r.mot_de_passe);
+        resultats.push(r);
+    }
+    println!("étapes : {:?}", etapes.lock().unwrap());
+    assert!(std::fs::read_to_string(paths.www().join("cree-wp").join("wp-config.php")).unwrap().contains("'cree_wp'"));
+
+    // Servis par nginx (nouveaux sites pris en compte au démarrage du serveur web).
+    orch.start(Group::Web, &settings, &inst.installed().unwrap()).await.unwrap_or_else(|e| panic!("{e}\n{}", e.params()));
+    // Comme le fichier hosts : les domaines .test résolus vers 127.0.0.1 (WordPress redirige
+    // vers son adresse canonique http://cree-wp.test:<port>/).
+    let mut client = reqwest::Client::builder().no_proxy();
+    for n in noms {
+        client = client.resolve(&format!("{n}.test"), std::net::SocketAddr::from(([127, 0, 0, 1], http)));
+    }
+    let client = client.build().unwrap();
+    for (hote, attendu) in [("cree-vide.test", "cree-vide"), ("cree-wp.test", "Mon blog de test"), ("cree-laravel.test", "Laravel"), ("cree-symfony.test", "Symfony")] {
+        let r = client.get(format!("http://{hote}:{http}/")).send().await.unwrap_or_else(|e| panic!("{hote} : {e:?}"));
+        let (code, corps) = (r.status().as_u16(), r.text().await.unwrap());
+        println!("{hote} → {code} ({} octets)", corps.len());
+        assert!(code == 200 || (hote == "cree-symfony.test" && code == 404), "{hote} : {code}\n{}", &corps[..corps.len().min(600)]);
+        assert!(corps.contains(attendu), "{hote} : « {attendu} » absent\n{}", &corps[..corps.len().min(600)]);
+        if hote == "cree-wp.test" {
+            assert!(corps.contains("lang=\"fr-FR\""), "WordPress doit être en français");
+        }
+    }
+
+    // Échec (instance de base injoignable) : ni dossier ni base laissés.
+    let mut injoignable = base.clone();
+    injoignable.port = libre();
+    let e = creation::creer(&paths, &settings, &inst, &cat, &demande("cree-echec", Modele::Laravel), Some(&injoignable), "http://cree-echec.test", &|_| {})
+        .await
+        .unwrap_err();
+    println!("échec attendu : {} ({})", e.code(), e.params());
+    assert_eq!(e.code(), "site.creation");
+    assert!(!paths.www().join("cree-echec").exists(), "dossier retiré après échec");
+
+    orch.supervisor().stop_all().await;
+    for n in noms {
+        let _ = std::fs::remove_dir_all(paths.www().join(n));
+    }
+}
+
 /// Mailpit : installation depuis le catalogue, démarrage, `mail()` de PHP (php.ini réglé
 /// automatiquement) → e-mail visible dans l'API de Mailpit, puis arrêt.
 #[tokio::test]

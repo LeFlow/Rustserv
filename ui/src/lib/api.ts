@@ -148,6 +148,31 @@ export interface MigrationReport {
   dll_copiees: string[];
 }
 
+// ------------------------------------------------------------ création de site
+
+export type ModeleSite = "wordpress" | "laravel" | "symfony" | "vide";
+export type EtapeCreation = "outils" | "base" | "telechargement" | "configuration" | "installation";
+
+export interface DemandeCreation {
+  nom: string;
+  modele: ModeleSite;
+  /** WordPress uniquement (vide = valeur par défaut). */
+  titre?: string;
+  admin?: string;
+  mot_de_passe?: string;
+  email?: string;
+}
+
+export interface ResultatCreation {
+  site: string;
+  dossier: string;
+  url: string;
+  base: string | null;
+  admin_url: string | null;
+  admin: string | null;
+  mot_de_passe: string | null;
+}
+
 /** Configuration personnalisée d'un site (etc/<serveur>/sites/<site>.conf). */
 export interface SiteConfig {
   serveur: "nginx" | "apache";
@@ -425,6 +450,10 @@ export const api = {
   phpCheckUpdates: () => invoke<string[]>("php_check_updates"),
   phpUpgrade: (branch: string, keepOld: boolean) => invoke<MigrationReport>("php_upgrade", { branch, keepOld }),
   sitesList: () => invoke<SiteView[]>("sites_list"),
+  /** `php` : branche (null = défaut) ; `base` : choix « mariadb:11.4 » (null = défaut). */
+  siteCreate: (demande: DemandeCreation, php: string | null, base: string | null) =>
+    invoke<ResultatCreation>("site_create", { demande, php, base }),
+  onCreation: (cb: (e: EtapeCreation) => void): Promise<UnlistenFn> => listen<EtapeCreation>("creation-progress", (e) => cb(e.payload)),
   /** `site` = nom du site, ou `_localhost` pour la page d'accueil. */
   siteConfigGet: (site: string) => invoke<SiteConfig>("site_config_get", { site }),
   siteConfigSave: (site: string, contenu: string) => invoke<void>("site_config_save", { site, contenu }),

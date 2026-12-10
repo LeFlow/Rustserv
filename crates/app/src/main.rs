@@ -80,6 +80,7 @@ fn main() {
             site_commands::hosts_status,
             site_commands::hosts_sync,
             site_commands::sites_refresh,
+            site_commands::site_create,
             site_commands::site_config_get,
             site_commands::site_config_save,
             site_commands::ssl_status,

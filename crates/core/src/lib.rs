@@ -10,6 +10,7 @@ pub mod catalog;
 pub mod db;
 pub mod compat;
 pub mod conversion;
+pub mod creation;
 pub mod error;
 pub mod extensions_ops;
 pub mod fichiers;

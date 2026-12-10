@@ -12,7 +12,7 @@
 //! - `extract`    : extraction zip sécurisée ;
 //! - [`install`]  : orchestration (bin/<paquet>/<paquet>-<version>).
 
-mod download;
+pub(crate) mod download;
 pub(crate) mod extract;
 pub mod install;
 pub mod php_remote;

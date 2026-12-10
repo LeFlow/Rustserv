@@ -182,7 +182,7 @@ ALTER USER IF EXISTS 'root'@'::1' IDENTIFIED BY '';
     }
 }
 
-async fn executer(exe: &Path, args: &[String], stdin: Option<&Path>, delai: u64) -> Result<(bool, String, String)> {
+pub(crate) async fn executer(exe: &Path, args: &[String], stdin: Option<&Path>, delai: u64) -> Result<(bool, String, String)> {
     let mut cmd = tokio::process::Command::new(exe);
     cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     match stdin {
@@ -282,7 +282,7 @@ pub fn convertir_collations(sql: &str) -> String {
 }
 
 /// Nom de base libre dans Rustserv (« imprimerie », sinon « imprimerie_2 »…).
-fn base_libre(voulu: &str, existantes: &[String]) -> String {
+pub(crate) fn base_libre(voulu: &str, existantes: &[String]) -> String {
     if !existantes.iter().any(|b| b == voulu) {
         return voulu.to_string();
     }
@@ -357,7 +357,7 @@ fn hote_et_chemin(url: &str) -> (String, String) {
 // ---------------------------------------------------------------- orchestration
 
 /// Paquet installé le plus récent (ou installé depuis le catalogue).
-async fn outil(installer: &Installer, catalog: &Catalog, id: &str) -> Result<InstalledPackage> {
+pub(crate) async fn outil(installer: &Installer, catalog: &Catalog, id: &str) -> Result<InstalledPackage> {
     if let Some(p) = installer.installed()?.into_iter().filter(|p| p.package == id).max_by(|a, b| version::cmp(&a.version, &b.version)) {
         return Ok(p);
     }
@@ -741,6 +741,24 @@ pub async fn creer_base(client: &Path, moteur: Moteur, port: u16, base: &str) ->
     let (ok, _, err) = executer(client, &psql(format!("CREATE DATABASE \"{base}\" ENCODING 'UTF8'")), None, 60).await?;
     if !ok {
         return Err(echec(format!("création de la base « {base} » : {}", err.trim())));
+    }
+    Ok(())
+}
+
+/// Supprime une base (annulation d'une création de site ratée).
+pub async fn supprimer_base(client: &Path, moteur: Moteur, port: u16, base: &str) -> Result<()> {
+    if !base.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Err(echec(format!("nom de base refusé : « {base} »")));
+    }
+    if moteur.famille_mysql() {
+        return Cible { client: client.to_path_buf(), port }.sql(&format!("DROP DATABASE IF EXISTS `{base}`")).await.map(|_| ());
+    }
+    let requete = format!("DROP DATABASE IF EXISTS \"{base}\"");
+    let args: Vec<String> =
+        ["-h", "127.0.0.1", "-p", &port.to_string(), "-U", "postgres", "-d", "postgres", "-c", &requete].iter().map(|s| s.to_string()).collect();
+    let (ok, _, err) = executer(client, &args, None, 60).await?;
+    if !ok {
+        return Err(echec(err.trim().to_string()));
     }
     Ok(())
 }

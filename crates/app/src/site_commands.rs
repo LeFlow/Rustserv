@@ -2,6 +2,8 @@
 
 use crate::state::AppState;
 use rustserv_core::hosts::{self, HostsStatus};
+use rustserv_core::creation;
+use rustserv_core::db::{ChoixBase, Moteur};
 use rustserv_core::services::Stack;
 use rustserv_core::site_config;
 use rustserv_core::ssl::{self, SslStatus};
@@ -43,6 +45,74 @@ pub async fn hosts_sync(state: State<'_, AppState>) -> Result<HostsStatus> {
 #[tauri::command]
 pub async fn sites_refresh(state: State<'_, AppState>) -> Result<()> {
     appliquer(&state).await
+}
+
+// ---------------------------------------------------------------- création de site
+
+pub const EVT_CREATION: &str = "creation-progress";
+
+/// Crée un site (WordPress, Laravel, Symfony ou vide) avec le PHP et la base choisis
+/// (`None` = valeurs par défaut). La base est démarrée si besoin ; les choix ne sont
+/// enregistrés qu'en cas de succès, puis le serveur web est reconfiguré s'il tourne.
+#[tauri::command]
+pub async fn site_create(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    demande: creation::Demande,
+    php: Option<String>,
+    base: Option<String>,
+) -> Result<creation::Resultat> {
+    creation::verifier_nom(&state.paths, &demande.nom)?;
+    let ancien = state.settings();
+    let mut nouveau = ancien.clone();
+    let installed = state.installer.installed()?;
+    let nom = demande.nom.clone();
+    if let Some(b) = php.filter(|b| !b.is_empty()) {
+        nouveau.site_php.insert(nom.clone(), b);
+    }
+    // Choisir la base par défaut = aucun choix (même règle que le changement de base d'un site).
+    let mut choix = base.as_deref().and_then(ChoixBase::parse);
+    if let (Some(c), Ok(defaut)) = (&choix, Stack::new(&state.paths, &ancien, &installed).default_site_db()) {
+        let m = Stack::moteur_de(defaut);
+        if c.moteur == m && c.branche == m.branche(&defaut.version) {
+            choix = None;
+        }
+    }
+    nouveau.set_choix_base(&nom, choix.as_ref());
+
+    let cible = if demande.modele.avec_base() {
+        let pkg = Stack::new(&state.paths, &nouveau, &installed).site_db(&nom)?.clone();
+        let port = state.orchestrator.ensure_db(&nouveau, &installed, &pkg).await?;
+        let moteur = Stack::moteur_de(&pkg);
+        if moteur == Moteur::Postgresql {
+            crate::ext_commands::activer_pgsql(&state, &nouveau, &installed, Some(&nom)).await;
+        }
+        let client = Stack::new(&state.paths, &nouveau, &installed).db_client(&pkg)?;
+        Some(creation::BaseCible { moteur, version: pkg.version.clone(), port, client })
+    } else {
+        None
+    };
+
+    // Adresse définitive du site : HTTPS si l'autorité locale est approuvée par Windows.
+    let https = ssl::status(&state.paths).map(|s| s.ca.is_some() && s.installee).unwrap_or(false);
+    let p = &nouveau.ports;
+    let url = match (https, p.https, p.http) {
+        (true, 443, _) => format!("https://{nom}.{}/", nouveau.tld),
+        (true, port, _) => format!("https://{nom}.{}:{port}/", nouveau.tld),
+        (false, _, 80) => format!("http://{nom}.{}/", nouveau.tld),
+        (false, _, port) => format!("http://{nom}.{}:{port}/", nouveau.tld),
+    };
+    let catalog = state.catalog.read().map_err(interne)?.clone();
+    let progression = |e: creation::Etape| {
+        let _ = app.emit(EVT_CREATION, e);
+    };
+    let resultat = creation::creer(&state.paths, &nouveau, &state.installer, &catalog, &demande, cible.as_ref(), &url, &progression).await?;
+    if nouveau != ancien {
+        nouveau.save(&state.paths)?;
+        *state.settings.write().map_err(interne)? = nouveau.clone();
+    }
+    state.orchestrator.apply(&nouveau, &state.installer.installed()?).await?;
+    Ok(resultat)
 }
 
 // ---------------------------------------------------------------- configuration personnalisée

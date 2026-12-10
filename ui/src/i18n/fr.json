@@ -214,6 +214,51 @@
     "php_change": "{site} utilise maintenant PHP {version}.",
     "php_echecs": "Extensions non activées : {liste}"
   },
+  "creation": {
+    "ouvrir": "Nouveau site",
+    "titre": "Nouveau site",
+    "modele": {
+      "wordpress": "WordPress",
+      "laravel": "Laravel",
+      "symfony": "Symfony",
+      "vide": "Site vide"
+    },
+    "aide": {
+      "wordpress": "Dernière version de WordPress, en français, installée et prête à l'emploi (compte administrateur, adresses « jolies »). Une base MariaDB ou MySQL est créée.",
+      "laravel": "Dernière version de Laravel compatible avec le PHP choisi, installée avec Composer ; la base est créée et les migrations lancées.",
+      "symfony": "Application web Symfony complète (Twig, Doctrine, formulaires…), installée avec Composer ; la base est créée et reliée (.env.local).",
+      "vide": "Un dossier avec une page index.php, pour partir de zéro."
+    },
+    "nom": "Nom du site",
+    "base": "Base de données",
+    "base_defaut": "Base par défaut",
+    "wp_titre": "Titre du site",
+    "identifiant": "Identifiant",
+    "mot_de_passe": "Mot de passe",
+    "mot_de_passe_genere": "généré automatiquement",
+    "email": "E-mail",
+    "aucune_base": "Aucune base de données installée : installez MariaDB (ou MySQL) depuis le Catalogue.",
+    "creer": "Créer le site {modele}",
+    "en_cours": "Création en cours…",
+    "patience": "Composer télécharge de nombreux paquets : comptez 2 à 3 minutes.",
+    "etape": {
+      "outils": "Préparation des outils",
+      "base": "Création de la base",
+      "telechargement_wordpress": "Téléchargement de WordPress",
+      "telechargement_laravel": "Téléchargement de Laravel",
+      "telechargement_symfony": "Téléchargement de Symfony",
+      "configuration": "Configuration",
+      "installation": "Installation"
+    },
+    "fini": "Le site « {site} » est prêt.",
+    "adresse": "Adresse",
+    "administration": "Administration",
+    "copier": "Copier",
+    "dossier": "Dossier",
+    "domaine_a_declarer": "Si {domaine} ne s'ouvre pas encore, déclarez le domaine avec le bandeau en haut de la page Sites (fenêtre administrateur de Windows).",
+    "noter_mot_de_passe": "Notez ce mot de passe : il n'est enregistré nulle part ailleurs que dans WordPress.",
+    "terminer": "Terminer"
+  },
   "parametres": {
     "repli": "Votre fichier rustserv.json n'a pas pu être lu : les réglages par défaut sont utilisés. L'ancien fichier a été conservé dans le dossier etc/ (rustserv.json.illisible-…) pour pouvoir récupérer vos choix.",
     "serveur_web": "Serveur web",
@@ -365,6 +410,11 @@
       "wordpress_postgresql": "« {site} » est un site WordPress : WordPress ne fonctionne qu'avec MariaDB ou MySQL, pas avec PostgreSQL.",
       "cible_non_vide": "La base « {base} » existe déjà dans {moteur} et contient des tables : supprimez-la (Adminer) ou renommez-la avant de migrer le site. Rien n'a été modifié.",
       "conversion": "La conversion de la base a échoué. La base d'origine n'a pas été modifiée.\n{detail}"
+    },
+    "site": {
+      "nom_invalide": "« {nom} » ne peut pas servir de nom de site : utilisez des lettres minuscules sans accent, des chiffres et des tirets (ex. mon-site).",
+      "existe": "Le dossier www/{site} existe déjà : choisissez un autre nom.",
+      "creation": "La création du site a échoué. Le dossier et la base créés ont été retirés.\n{detail}"
     }
   },
   "terminal": {

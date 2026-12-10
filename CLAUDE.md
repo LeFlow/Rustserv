@@ -78,6 +78,25 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ catalog.json`.
   `config.invalide` avec fichier:ligne. UI : menu « Ouvrir » d'un site → « Configuration du
   serveur web », bouton « Configuration de localhost ». Test réel : `configuration_personnalisee_reelle`.
 
+## Création de site en un clic (`creation.rs`)
+
+- Page Sites → « ＋ Nouveau site » (`NouveauSite.svelte`, panneau comme l'import) → `site_create`.
+  Modèles : WordPress, Laravel, Symfony (webapp), vide. PHP et base choisis (`None` = défaut) ;
+  choix enregistrés **seulement si succès**. Échec ⇒ dossier et base créés supprimés
+  (`run::supprimer_base`), erreurs de base converties en `site.creation`.
+- Base : nom = nom du site avec `_` (`mon-site` → `mon_site`, puis `_2`…). WordPress + PostgreSQL refusé ;
+  Laravel/Symfony + PostgreSQL : `pgsql`/`pdo_pgsql` activées dans le PHP du site.
+- **WordPress téléchargé par Rustserv**, pas par `wp core download` : WP-CLI décompresse dans
+  tmp/ où les chemins de WP 7 dépassent 260 caractères, et se rabat sur un `tar` hors PATH.
+  API `version-check/1.7` → zip `downloads.wordpress.org/release/` (HTTPS, **SHA-1** publié : pas de
+  SHA-256) → `extract_zip`. Version **anglaise** + `wp language core install fr_FR --activate`
+  (le paquet complet fr_FR sort quelques jours après chaque version ; échec = site en anglais).
+  Puis `config create` (`--dbhost=127.0.0.1:<port>`), `core install --skip-email`, permaliens `/%postname%/ --hard`.
+- Laravel : `composer create-project laravel/laravel` (version compatible avec le PHP du site), `.env`
+  (`mariadb` si `config/database.php` connaît ce pilote, sinon `mysql` ; `pgsql`), `artisan migrate`.
+  Symfony : `symfony/skeleton` + `composer require webapp`, `DATABASE_URL` dans `.env.local`.
+- Durées mesurées : WordPress ~20 s, Laravel ~2,5 min, Symfony ~1,5 min. Test réel : `creation_de_sites_reelle`.
+
 ## Mailpit (e-mails de test)
 
 - Paquet catalogue `mailpit` (zip GitHub, SHA256 = digest ; mises à jour via `remote::mailpit`).

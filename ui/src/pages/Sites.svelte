@@ -12,6 +12,7 @@
   import LogoSite from "../components/LogoSite.svelte";
   import { nouveauTerminal } from "../lib/terminaux.svelte";
   import Import from "./Import.svelte";
+  import NouveauSite from "./NouveauSite.svelte";
 
   let { allerAuTerminal }: { allerAuTerminal: () => void } = $props();
 
@@ -25,6 +26,7 @@
   let info = $state<string | null>(null);
   let occupe = $state<Record<string, boolean>>({});
   let importOuvert = $state(false);
+  let creationOuverte = $state(false);
   let bases = $state<BaseVersion[]>([]);
   /** Base par défaut des sites sans choix (MariaDB par défaut, sinon MySQL, sinon PostgreSQL). */
   const baseDefaut = $derived((["mariadb", "mysql", "postgresql"] as const).map((m) => bases.find((b) => b.moteur === m && b.defaut)).find((b) => b));
@@ -223,11 +225,16 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
 </script>
 
 <div class="barre">
+  <button class="primaire" onclick={() => { creationOuverte = true; importOuvert = false; }}>＋ {t("creation.ouvrir")}</button>
   <button disabled={occupe.refresh} onclick={() => executer("refresh", async () => { await api.sitesRefresh(); return t("sites.actualise"); })}>⟳ {t("sites.actualiser")}</button>
   <button onclick={() => (importOuvert = true)}>⬇ {t("import.ouvrir")}</button>
   <button title={t("sites.config_localhost_aide")} onclick={() => ouvrirConfig(LOCALHOST)}>⚙ {t("sites.config_localhost")}</button>
   <span class="muted petit">{t("sites.aide")}</span>
 </div>
+
+{#if creationOuverte}
+  <NouveauSite fermer={() => (creationOuverte = false)} termine={charger} />
+{/if}
 
 {#if importOuvert}
   <Import fermer={() => (importOuvert = false)} termine={charger} />

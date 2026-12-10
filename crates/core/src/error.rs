@@ -111,6 +111,18 @@ pub enum Error {
     #[error("WordPress ne fonctionne pas avec PostgreSQL ({site})")]
     WordpressPostgresql { site: String },
 
+    /// Nom de site refusé (lettres minuscules, chiffres et tirets uniquement).
+    #[error("nom de site invalide : {nom}")]
+    SiteNomInvalide { nom: String },
+
+    /// Un dossier du même nom existe déjà dans www/.
+    #[error("le site {site} existe déjà")]
+    SiteExiste { site: String },
+
+    /// Échec pendant la création d'un site (téléchargement, Composer, WP-CLI…).
+    #[error("création du site impossible : {detail}")]
+    CreationSite { detail: String },
+
     /// La base cible d'une conversion contient déjà des tables.
     #[error("la base {base} existe déjà dans {moteur} et n'est pas vide")]
     BaseCibleNonVide { base: String, moteur: String },
@@ -206,6 +218,9 @@ impl Error {
             Error::BaseInit { .. } => "service.base_init",
             Error::WordpressPostgresql { .. } => "base.wordpress_postgresql",
             Error::BaseCibleNonVide { .. } => "base.cible_non_vide",
+            Error::SiteNomInvalide { .. } => "site.nom_invalide",
+            Error::SiteExiste { .. } => "site.existe",
+            Error::CreationSite { .. } => "site.creation",
             Error::ConversionBase { .. } => "base.conversion",
             Error::ReglagesInvalides { .. } => "reglages.invalides",
             Error::PhpInvalide { .. } => "php.invalide",
@@ -270,6 +285,9 @@ impl Error {
             Error::BaseInit { detail } | Error::ReglagesInvalides { detail } => json!({ "detail": detail }),
             Error::WordpressPostgresql { site } => json!({ "site": site }),
             Error::BaseCibleNonVide { base, moteur } => json!({ "base": base, "moteur": moteur }),
+            Error::SiteNomInvalide { nom } => json!({ "nom": nom }),
+            Error::SiteExiste { site } => json!({ "site": site }),
+            Error::CreationSite { detail } => json!({ "detail": detail }),
             Error::ConversionBase { detail } => json!({ "detail": detail }),
             Error::PhpInvalide { version, detail } => json!({ "version": version, "detail": detail }),
             Error::ExtensionInconnue { extension, version } => json!({ "extension": extension, "version": version }),
@@ -362,6 +380,9 @@ mod tests {
             Error::BaseInit { detail: s() },
             Error::WordpressPostgresql { site: s() },
             Error::BaseCibleNonVide { base: s(), moteur: s() },
+            Error::SiteNomInvalide { nom: s() },
+            Error::SiteExiste { site: s() },
+            Error::CreationSite { detail: s() },
             Error::ConversionBase { detail: s() },
             Error::ReglagesInvalides { detail: s() },
             Error::PhpInvalide { version: s(), detail: s() },
