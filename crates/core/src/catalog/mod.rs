@@ -173,7 +173,8 @@ impl Catalog {
         Ok(cat)
     }
 
-    /// Ajoute les paquets et versions de `autre` absents de ce catalogue.
+    /// Ajoute les paquets et versions de `autre` absents de ce catalogue, ainsi que les
+    /// miroirs nouveaux d'une version **identique** (même SHA256 : ex. archives MySQL).
     /// Renvoie la liste des ajouts (« composer », « php 8.3.38 »…).
     pub fn absorb(&mut self, autre: &Catalog) -> Vec<String> {
         let mut ajouts = Vec::new();
@@ -185,9 +186,19 @@ impl Catalog {
                 }
                 Some(local) => {
                     for r in &pkg.releases {
-                        if !local.releases.iter().any(|x| x.version == r.version) {
-                            local.releases.push(r.clone());
-                            ajouts.push(format!("{id} {}", r.version));
+                        match local.releases.iter_mut().find(|x| x.version == r.version) {
+                            None => {
+                                local.releases.push(r.clone());
+                                ajouts.push(format!("{id} {}", r.version));
+                            }
+                            Some(x) if x.sha256 == r.sha256 => {
+                                let nouveaux: Vec<_> = r.mirrors.iter().filter(|m| **m != x.url && !x.mirrors.contains(m)).cloned().collect();
+                                if !nouveaux.is_empty() {
+                                    x.mirrors.extend(nouveaux);
+                                    ajouts.push(format!("{id} {} (miroirs)", r.version));
+                                }
+                            }
+                            Some(_) => {}
                         }
                     }
                     local.releases.sort_by(|a, b| version::cmp(&b.version, &a.version));
@@ -399,6 +410,14 @@ mod tests {
         assert!(cat.packages.contains_key("composer"), "Composer ajouté");
         assert!(cat.release("php", "8.3.99").is_ok(), "ajout de l'utilisateur conservé");
         assert_eq!(cat.updated, Catalog::embedded().unwrap().updated);
+        // Miroir nouveau d'une version identique : ajouté (une seule fois).
+        let mut sans_miroir = Catalog::embedded().unwrap();
+        for r in &mut sans_miroir.packages.get_mut("mysql").unwrap().releases {
+            r.mirrors.clear();
+        }
+        let ajouts = sans_miroir.absorb(&Catalog::embedded().unwrap());
+        assert!(ajouts.iter().any(|a| a.starts_with("mysql 8.4") && a.ends_with("(miroirs)")), "{ajouts:?}");
+        assert!(sans_miroir.absorb(&Catalog::embedded().unwrap()).is_empty());
         // Enregistré : le prochain chargement ne rajoute rien.
         let mut relu = Catalog::load(&paths.catalog_file()).unwrap();
         assert!(relu.absorb(&Catalog::embedded().unwrap()).is_empty());

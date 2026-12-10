@@ -412,6 +412,15 @@ pub fn raw_handle(child: &std::process::Child) -> HANDLE {
     child.as_raw_handle() as HANDLE
 }
 
+// ------------------------------------------------------------------ Erreur fatale
+
+/// Boîte de dialogue d'erreur native (bloquante), quand l'interface ne peut pas s'afficher.
+pub fn boite_erreur(titre: &str, texte: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND};
+    let (t, m) = (wide(titre), wide(texte));
+    unsafe { MessageBoxW(std::ptr::null_mut(), m.as_ptr(), t.as_ptr(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,13 +574,4 @@ impl InstanceUnique {
         use windows_sys::Win32::System::Threading::{WaitForSingleObject, INFINITE};
         unsafe { WaitForSingleObject(self.afficher.0, INFINITE) == WAIT_OBJECT_0 }
     }
-}
-
-// ------------------------------------------------------------------ Erreur fatale
-
-/// Boîte de dialogue d'erreur native (bloquante), quand l'interface ne peut pas s'afficher.
-pub fn boite_erreur(titre: &str, texte: &str) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND};
-    let (t, m) = (wide(titre), wide(texte));
-    unsafe { MessageBoxW(std::ptr::null_mut(), m.as_ptr(), t.as_ptr(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND) };
 }

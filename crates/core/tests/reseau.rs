@@ -89,3 +89,33 @@ async fn installe_nginx_reel() {
     assert!(p.path.join("conf").join("mime.types").is_file());
     println!("installé dans {}", p.path.display());
 }
+
+/// MySQL / PostgreSQL : en partant d'une version de retard, le sondage trouve la version
+/// du catalogue et calcule la même empreinte (archive gardée dans le dossier fourni).
+#[tokio::test]
+#[ignore]
+async fn sondage_mysql_et_postgresql() {
+    use rustserv_core::catalog::remote;
+    let cat = Catalog::embedded().unwrap();
+    let client = reqwest::Client::builder().user_agent("Rustserv-test").build().unwrap();
+    let dl = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/sondage");
+    let mut modeles = Vec::new();
+    let mut attendus = Vec::new();
+    for (id, version, precedente) in [("postgresql", "16.16", "16.15"), ("mysql", "8.0.46", "8.0.45")] {
+        let actuelle = cat.release(id, version).unwrap();
+        // Modèle = version précédente, construite comme le ferait un ancien catalogue.
+        let mut modele = remote::derivee(actuelle, precedente).unwrap();
+        modele.sha256 = "0".repeat(64);
+        modeles.push((id.to_string(), modele));
+        attendus.push((id, actuelle.clone()));
+    }
+    let t = remote::sonder_bases(&client, modeles, &dl).await;
+    assert!(t.erreurs.is_empty(), "{:?}", t.erreurs);
+    for (id, attendu) in attendus {
+        let (_, r) = t.releases.iter().find(|(p, _)| p == id).unwrap_or_else(|| panic!("{id} non trouvé"));
+        println!("{id} {} → {} ({})", r.version, r.sha256, r.url);
+        assert_eq!((r.version.as_str(), r.sha256.as_str(), r.url.as_str()), (attendu.version.as_str(), attendu.sha256.as_str(), attendu.url.as_str()));
+        assert_eq!(r.mirrors, attendu.mirrors);
+        assert!(dl.join(r.file_name()).exists(), "archive gardée pour l'installation");
+    }
+}

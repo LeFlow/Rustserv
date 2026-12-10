@@ -328,7 +328,12 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.js
   PostgreSQL ouvre son port avant d'accepter les connexions (récupération après arrêt brutal).
 - Catalogue : `exclude` (motifs « *.pdb », « pgAdmin 4/ ») : MySQL 511 Mo au lieu de 1,2 Go,
   PostgreSQL 150 Mo au lieu de 1 Go. Ni MySQL (MD5 seul) ni EDB ne publient de SHA256 :
-  empreintes **calculées** par nous. Pas encore de recherche automatique des nouvelles versions.
+  empreintes **calculées** par nous. Nouvelles versions : `remote::sonder_bases` (branches
+  **installées** seulement) sonde en HEAD la version suivante (`suivante`, `derivee` : motif
+  `-<version>-` dans l'URL), télécharge une fois pour calculer le SHA256 et **garde l'archive**
+  dans tmp/downloads (installation immédiate). Le CDN MySQL ne garde que la dernière version :
+  miroir `cdn.mysql.com/archives/mysql-<branche>/` (rempli avec retard). `Catalog::absorb` ajoute
+  aussi les miroirs nouveaux d'une version identique (même SHA256). Test réseau `sondage_mysql_et_postgresql`.
 - Migrer la base d'un site (`site_set_base`) : MariaDB ↔ MySQL = copie (`deplacer_base`,
   collations converties) ; vers/depuis PostgreSQL = **conversion avec données** (`changer_de_moteur`
   → `conversion::convertir`), `.env` : `DB_CONNECTION` (pgsql/mysql), `DB_USERNAME` postgres/root.
@@ -459,8 +464,8 @@ Tests réels (binaires téléchargés dans `target/pile-test`, ~150 Mo) :
 - [x] Script / PHPUnit / Pest sur plusieurs versions en parallèle, tableau comparatif
 - [x] PHPCompatibility (PHP_CodeSniffer) et PHPStan, rapports par fichier
 - Test réel : `retrocompatibilite_reelle` (projet « historique » dans `target/pile-test`)
-- Non fait : annulation d'une analyse en cours (délais max : tests 10 min, analyses 15 min)
+- Annulation des tests/analyses en cours (`compat::ou_annuler`) ; délais max : tests 10 min, analyses 15 min
 
 ### Pistes pour la suite
-- Annulation des analyses ; DNS local + NRPT (sous-domaines sans fichier hosts)
+- DNS local + NRPT (sous-domaines sans fichier hosts)
 - Les tests réels partagent `target/pile-test` : les lancer avec `--test-threads=1`, machine peu chargée

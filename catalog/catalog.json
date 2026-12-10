@@ -102,6 +102,7 @@
           "version": "8.4.13",
           "branch": "8.4",
           "url": "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip",
+          "mirrors": ["https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.13-winx64.zip"],
           "sha256": "e9cd98b1d23f122987b1afca26ad942efec5891481103d48ae3cde237fa3ea54",
           "vcruntime_min": "14.30",
           "exclude": ["*.pdb"]
@@ -110,6 +111,7 @@
           "version": "9.6.0",
           "branch": "9.6",
           "url": "https://cdn.mysql.com/Downloads/MySQL-9.6/mysql-9.6.0-winx64.zip",
+          "mirrors": ["https://cdn.mysql.com/archives/mysql-9.6/mysql-9.6.0-winx64.zip"],
           "sha256": "e799c423e1df0740cfe8295117231d7bd5c6f7b6aad22a31bdeff6b33f8de809",
           "vcruntime_min": "14.30",
           "exclude": ["*.pdb"]
@@ -118,6 +120,7 @@
           "version": "8.0.46",
           "branch": "8.0",
           "url": "https://cdn.mysql.com/Downloads/MySQL-8.0/mysql-8.0.46-winx64.zip",
+          "mirrors": ["https://cdn.mysql.com/archives/mysql-8.0/mysql-8.0.46-winx64.zip"],
           "sha256": "28e9eda019d88eff4478d811ea2110b83f02a3966be157fe91cc55def3ab0d4d",
           "vcruntime_min": "14.30",
           "exclude": ["*.pdb"]

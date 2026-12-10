@@ -11,6 +11,8 @@
 //! | mailpit  | GitHub (axllent/mailpit)                 | publiée (digest GitHub)          |
 //! | nodejs   | nodejs.org/dist/index.json (LTS)         | publiée (SHASUMS256.txt)         |
 //! | nginx    | nginx.org/en/download.html               | **calculée** au téléchargement   |
+//! | mysql    | sondage cdn.mysql.com (`sonder_bases`)    | **calculée** au téléchargement   |
+//! | postgresql | sondage get.enterprisedb.com            | **calculée** au téléchargement   |
 //!
 //! Chaque source est indépendante : une source indisponible n'empêche pas les autres.
 
@@ -236,9 +238,104 @@ pub async fn fetch_all(client: &reqwest::Client) -> Trouvailles {
     t
 }
 
+/// Version suivante dans la même branche : « 8.4.13 » → « 8.4.14 », « 17.12 » → « 17.13 ».
+pub fn suivante(v: &str) -> Option<String> {
+    let (mut n, suffixe) = version::parse(v);
+    if suffixe || n.len() < 2 {
+        return None;
+    }
+    *n.last_mut()? += 1;
+    Some(n.iter().map(u64::to_string).collect::<Vec<_>>().join("."))
+}
+
+/// Release d'une nouvelle version construite sur le modèle de la précédente de la branche :
+/// mêmes réglages (exclusions, vcruntime…), version remplacée dans l'URL et les miroirs
+/// (motif « -<version>- » : `mysql-8.4.13-winx64.zip`, `postgresql-17.12-1-windows…`).
+pub fn derivee(modele: &Release, nouvelle: &str) -> Option<Release> {
+    let (ancien, neuf) = (format!("-{}-", modele.version), format!("-{nouvelle}-"));
+    if !modele.url.contains(&ancien) {
+        return None;
+    }
+    let mut r = modele.clone();
+    r.version = nouvelle.into();
+    r.branch = Some(modele.branch());
+    r.url = modele.url.replace(&ancien, &neuf);
+    r.mirrors = modele.mirrors.iter().map(|m| m.replace(&ancien, &neuf)).collect();
+    r.sha256.clear();
+    Some(r)
+}
+
+/// Paquets sans liste publique de versions ni SHA256 publié.
+pub const SONDES: &[&str] = &["mysql", "postgresql"];
+
+/// MySQL et PostgreSQL ne publient ni index exploitable ni SHA256. Pour chaque branche
+/// **installée** (pas de téléchargement pour une base inutilisée), on sonde l'adresse de la
+/// version suivante (requête HEAD) ; une version trouvée est téléchargée une seule fois
+/// dans `dl_dir` pour calculer son empreinte. L'archive y reste : son installation sera
+/// immédiate (`download_verified` réutilise un fichier présent et intègre).
+pub async fn sonder_bases(client: &reqwest::Client, modeles: Vec<(String, Release)>, dl_dir: &std::path::Path) -> Trouvailles {
+    let mut t = Trouvailles::default();
+    for (id, modele) in modeles {
+        let mut derniere: Option<Release> = None;
+        let mut courante = modele.clone();
+        // Jusqu'à 3 versions d'avance (vérification restée longtemps sans être faite).
+        for _ in 0..3 {
+            let Some(r) = suivante(&courante.version).and_then(|v| derivee(&modele, &v)) else { break };
+            let existe = match client.head(&r.url).header("User-Agent", "Mozilla/5.0 (Rustserv)").send().await {
+                Ok(rep) => rep.status().is_success(),
+                Err(e) => {
+                    t.erreurs.push((id.clone(), e.to_string()));
+                    break;
+                }
+            };
+            if !existe {
+                break;
+            }
+            courante = r.clone();
+            derniere = Some(r);
+        }
+        let Some(mut r) = derniere else { continue };
+        if let Err(e) = tokio::fs::create_dir_all(dl_dir).await {
+            t.erreurs.push((id.clone(), e.to_string()));
+            continue;
+        }
+        let dest = dl_dir.join(r.file_name());
+        tracing::info!(paquet = %id, version = %r.version, "nouvelle version : téléchargement pour calculer son empreinte");
+        let annule = std::sync::atomic::AtomicBool::new(false);
+        match super::download::download_unverified(client, &r.url, &dest, &annule, &|_, _| {}).await {
+            Ok(sha) => {
+                r.sha256 = sha;
+                t.releases.push((id, r));
+            }
+            Err(e) => t.erreurs.push((id, e.to_string())),
+        }
+    }
+    t
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_suivante_et_derivee() {
+        assert_eq!(suivante("8.4.13").as_deref(), Some("8.4.14"));
+        assert_eq!(suivante("17.12").as_deref(), Some("17.13"));
+        assert_eq!(suivante("9.6.0").as_deref(), Some("9.6.1"));
+        assert_eq!(suivante("17"), None);
+        let modele = Release {
+            branch: Some("8.4".into()),
+            mirrors: vec!["https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.13-winx64.zip".into()],
+            exclude: vec!["*.pdb".into()],
+            ..release("8.4.13", "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip".into(), "a".repeat(64))
+        };
+        let r = derivee(&modele, "8.4.14").unwrap();
+        assert_eq!(r.url, "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.14-winx64.zip");
+        assert_eq!(r.mirrors[0], "https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.14-winx64.zip");
+        assert_eq!((r.branch.as_deref(), r.exclude.len(), r.sha256.as_str()), (Some("8.4"), 1, ""));
+        let pg = release("17.12", "https://get.enterprisedb.com/postgresql/postgresql-17.12-1-windows-x64-binaries.zip".into(), "a".repeat(64));
+        assert_eq!(derivee(&pg, "17.13").unwrap().url, "https://get.enterprisedb.com/postgresql/postgresql-17.13-1-windows-x64-binaries.zip");
+    }
 
     #[test]
     fn index_node() {

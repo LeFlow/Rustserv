@@ -35,7 +35,26 @@ fn maintenant() -> u64 {
 
 /// Interroge les sources officielles, complète le catalogue et l'enregistre.
 pub async fn verifier(state: &AppState) -> Result<Verification> {
-    let trouvailles = remote::fetch_all(state.installer.client()).await;
+    let mut trouvailles = remote::fetch_all(state.installer.client()).await;
+    // MySQL / PostgreSQL : branches installées seulement (dernière version connue = modèle).
+    let modeles: Vec<_> = {
+        let installes = state.installer.installed()?;
+        let cat = state.catalog.read().map_err(|e| Error::Interne(e.to_string()))?;
+        let mut m: Vec<(String, rustserv_core::catalog::Release)> = Vec::new();
+        for i in installes.iter().filter(|i| remote::SONDES.contains(&i.package.as_str())) {
+            let Ok(r) = cat.release(&i.package, &i.version) else { continue };
+            let branche = r.branch();
+            if let Some(dernier) = cat.latest(&i.package, Some(&branche)) {
+                if !m.iter().any(|(p, x)| p == &i.package && x.version == dernier.version) {
+                    m.push((i.package.clone(), dernier.clone()));
+                }
+            }
+        }
+        m
+    };
+    let sondes = remote::sonder_bases(state.installer.client(), modeles, &state.paths.tmp().join("downloads")).await;
+    trouvailles.releases.extend(sondes.releases);
+    trouvailles.erreurs.extend(sondes.erreurs);
     let mut ajouts = Vec::new();
     {
         let mut cat = state.catalog.write().map_err(|e| Error::Interne(e.to_string()))?;
