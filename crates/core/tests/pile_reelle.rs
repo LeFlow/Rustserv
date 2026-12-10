@@ -1850,3 +1850,112 @@ async fn nodejs_et_npm_reels() {
     assert!(cache.is_dir(), "cache npm dans tmp/npm-cache");
     let _ = std::fs::remove_dir_all(&site);
 }
+
+/// Lit une adresse publique du tunnel (le nom DNS peut mettre quelques secondes à exister).
+async fn get_public(url: &str) -> (u16, String) {
+    let mut derniere = String::new();
+    for _ in 0..30 {
+        let c = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        match c.get(url).send().await {
+            Ok(r) if r.status().as_u16() != 530 && r.status().as_u16() != 502 => {
+                let code = r.status().as_u16();
+                let loc = r.headers().get("location").map(|v| v.to_str().unwrap_or("").to_string());
+                let corps = r.text().await.unwrap_or_default();
+                return (code, loc.map(|l| format!("Location: {l}\n{corps}")).unwrap_or(corps));
+            }
+            Ok(r) => derniere = format!("HTTP {}", r.status()),
+            Err(e) => derniere = e.to_string(),
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+    panic!("{url} injoignable : {derniere}");
+}
+
+/// Partage sur Internet (tunnel Cloudflare réel) avec nginx puis Apache : un site PHP reçoit
+/// l'adresse publique en HTTPS ; un WordPress s'affiche avec des liens publics (module
+/// temporaire), retiré à l'arrêt du partage.
+#[tokio::test]
+#[ignore]
+async fn partage_sur_internet_reel() {
+    use rustserv_core::creation::{self, BaseCible, Demande, Modele};
+    use rustserv_core::orchestrator::{Group, Orchestrator};
+    use rustserv_core::partage;
+    let paths = Paths::new(racine());
+    paths.ensure_layout().unwrap();
+    let cat = Catalog::embedded().unwrap();
+    let inst = Installer::new(paths.clone()).unwrap();
+    for (id, b) in [("nginx", None), ("apache", None), ("php", Some("8.3")), ("mariadb", None), ("cloudflared", None)] {
+        installe(&inst, &cat, id, b).await;
+    }
+    let installed = inst.installed().unwrap();
+    let cloudflared = installed.iter().find(|p| p.package == "cloudflared").unwrap().path.join("cloudflared.exe");
+    let mut settings = Settings::default();
+    settings.ports.http = libre();
+    settings.ports.mariadb = libre();
+    let http = settings.ports.http;
+
+    // Site PHP qui affiche ce qu'il reçoit.
+    let site_php = paths.www().join("partage-php");
+    std::fs::create_dir_all(&site_php).unwrap();
+    std::fs::write(site_php.join("index.php"), "<?php echo 'HOST=' . $_SERVER['HTTP_HOST'] . ' HTTPS=' . ($_SERVER['HTTPS'] ?? '') . ' PORT=' . $_SERVER['SERVER_PORT'];").unwrap();
+
+    // WordPress réel.
+    let orch = Orchestrator::new(paths.clone(), Supervisor::new().unwrap());
+    orch.start(Group::Mariadb, &settings, &installed).await.unwrap_or_else(|e| panic!("{e}\n{}", e.params()));
+    let base = {
+        let st = Stack::new(&paths, &settings, &installed);
+        let pkg = st.default_site_db().unwrap().clone();
+        BaseCible { moteur: Stack::moteur_de(&pkg), version: pkg.version.clone(), port: settings.ports.mariadb, client: st.db_client(&pkg).unwrap() }
+    };
+    let _ = std::fs::remove_dir_all(paths.www().join("partage-wp"));
+    let _ = rustserv_core::migration::run::supprimer_base(&base.client, base.moteur, base.port, "partage_wp").await;
+    let demande = Demande { nom: "partage-wp".into(), modele: Modele::Wordpress, titre: Some("Blog partagé".into()), admin: None, mot_de_passe: None, email: None, langue: Some("en".into()) };
+    creation::creer(&paths, &settings, &inst, &cat, &demande, Some(&base), &format!("http://partage-wp.test:{http}"), &|_| {})
+        .await
+        .unwrap_or_else(|e| panic!("{e}\n{}", e.params()));
+    let module = paths.www().join("partage-wp").join("wp-content").join("mu-plugins").join("rustserv-partage.php");
+
+    for serveur in [WebServer::Nginx, WebServer::Apache] {
+        settings.web_server = serveur;
+        orch.start(Group::Web, &settings, &inst.installed().unwrap()).await.unwrap_or_else(|e| panic!("{serveur:?} : {e}\n{}", e.params()));
+
+        let p = partage::demarrer(&paths, &cloudflared, "partage-php", &settings.tld, http).await.unwrap_or_else(|e| panic!("{e}\n{}", e.params()));
+        let hote = p.url.trim_start_matches("https://").to_string();
+        let (code, corps) = get_public(&p.url).await;
+        println!("{serveur:?} {} → {code} {corps}", p.url);
+        assert_eq!((code, corps.as_str()), (200, format!("HOST={hote} HTTPS=on PORT=443").as_str()));
+        drop(p);
+        // Accès local inchangé.
+        let (_, local) = get(http, "partage-php.test", "/").await;
+        // (Apache déduit le port de l'en-tête Host, envoyé ici sans port.)
+        assert!(local.starts_with("HOST=partage-php.test HTTPS= PORT="), "{local}");
+
+        let p = partage::demarrer(&paths, &cloudflared, "partage-wp", &settings.tld, http).await.unwrap_or_else(|e| panic!("{e}\n{}", e.params()));
+        assert!(module.exists(), "module WordPress temporaire");
+        let (code, corps) = get_public(&format!("{}/", p.url)).await;
+        let hote = p.url.trim_start_matches("https://");
+        println!("{serveur:?} WordPress {} → {code}, {} octets", p.url, corps.len());
+        assert_eq!(code, 200, "{}", &corps[..corps.len().min(400)]);
+        assert!(corps.contains("Blog partagé"), "titre absent");
+        assert!(corps.contains(&format!("https://{hote}/")), "liens publics absents");
+        assert!(!corps.contains("partage-wp.test"), "adresse locale restée dans la page");
+        // Page d'article (permaliens) : pas de redirection vers l'adresse locale.
+        assert!(paths.www().join("partage-wp").join(".htaccess").exists(), ".htaccess de WordPress (Apache)");
+        let (code, corps) = get_public(&format!("{}/hello-world/", p.url)).await;
+        assert_eq!(code, 200, "{}", &corps[..corps.len().min(400)]);
+        drop(p);
+        assert!(!module.exists(), "module retiré à l'arrêt du partage");
+        // Accès local : toujours l'adresse locale.
+        let local = reqwest::Client::builder().no_proxy().resolve("partage-wp.test", std::net::SocketAddr::from(([127, 0, 0, 1], http))).build().unwrap();
+        let r = local.get(format!("http://partage-wp.test:{http}/")).send().await.unwrap();
+        let code = r.status().as_u16();
+        let corps = r.text().await.unwrap();
+        assert!(code == 200 && corps.contains(&format!("http://partage-wp.test:{http}/")) && !corps.contains("trycloudflare"), "{code}");
+
+        orch.stop(Group::Web).await.unwrap();
+    }
+    orch.supervisor().stop_all().await;
+    let _ = rustserv_core::migration::run::supprimer_base(&base.client, base.moteur, base.port, "partage_wp").await;
+    let _ = std::fs::remove_dir_all(paths.www().join("partage-wp"));
+    let _ = std::fs::remove_dir_all(&site_php);
+}

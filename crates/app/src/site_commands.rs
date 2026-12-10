@@ -264,3 +264,52 @@ pub fn terminal_resize(state: State<'_, AppState>, id: u32, cols: u16, rows: u16
 pub fn terminal_close(state: State<'_, AppState>, id: u32) {
     state.terminals.close(id);
 }
+
+// ------------------------------------------------------------------ Partage sur Internet
+
+/// Partages en cours (adresse publique par site).
+#[tauri::command]
+pub fn site_partages(state: State<'_, AppState>) -> Vec<rustserv_core::partage::EtatPartage> {
+    state.partages.lister()
+}
+
+/// Partage un site sur Internet : installe cloudflared s'il manque, démarre le serveur web
+/// (et la base du site) si besoin, ouvre le tunnel et renvoie son adresse publique.
+#[tauri::command]
+pub async fn site_partager(state: State<'_, AppState>, site: String) -> Result<rustserv_core::partage::EtatPartage> {
+    use rustserv_core::orchestrator::Group;
+    if let Some(e) = state.partages.lister().into_iter().find(|p| p.site == site) {
+        return Ok(e);
+    }
+    let outil = match state.installer.installed()?.into_iter().filter(|p| p.package == "cloudflared").max_by(|a, b| rustserv_core::catalog::version::cmp(&a.version, &b.version)) {
+        Some(p) => p,
+        None => {
+            let release = {
+                let cat = state.catalog.read().map_err(interne)?;
+                match cat.latest("cloudflared", None) {
+                    Some(r) => r.clone(),
+                    None => rustserv_core::catalog::Catalog::embedded()?.latest("cloudflared", None).cloned().ok_or_else(|| Error::PaquetInconnu { id: "cloudflared".into() })?,
+                }
+            };
+            state.installer.install("cloudflared", &release, &std::sync::atomic::AtomicBool::new(false), &|_| {}).await?
+        }
+    };
+    let settings = state.settings();
+    let installed = state.installer.installed()?;
+    if !state.orchestrator.running_groups().contains(&Group::Web) {
+        state.orchestrator.start(Group::Web, &settings, &installed).await?;
+    }
+    // Base du site : démarrée si possible (un site sans base fonctionne quand même).
+    if let Ok(pkg) = Stack::new(&state.paths, &settings, &installed).site_db(&site).cloned() {
+        if let Err(e) = state.orchestrator.ensure_db(&settings, &installed, &pkg).await {
+            tracing::warn!(site, erreur = %e, "base du site non démarrée pour le partage");
+        }
+    }
+    let p = rustserv_core::partage::demarrer(&state.paths, &outil.path.join("cloudflared.exe"), &site, &settings.tld, settings.ports.http).await?;
+    Ok(state.partages.ajouter(p))
+}
+
+#[tauri::command]
+pub fn site_partage_arreter(state: State<'_, AppState>, site: String) {
+    state.partages.arreter(&site);
+}

@@ -135,6 +135,10 @@ pub enum Error {
     #[error("sauvegarde / restauration : {detail}")]
     Sauvegarde { detail: String },
 
+    /// Le partage d'un site sur Internet n'a pas pu démarrer.
+    #[error("partage : {detail}")]
+    Partage { detail: String },
+
     /// La base cible d'une conversion contient déjà des tables.
     #[error("la base {base} existe déjà dans {moteur} et n'est pas vide")]
     BaseCibleNonVide { base: String, moteur: String },
@@ -234,6 +238,7 @@ impl Error {
             Error::SauvegardeAucuneBase { .. } => "sauvegarde.aucune_base",
             Error::SauvegardeMoteur { .. } => "sauvegarde.moteur",
             Error::Sauvegarde { .. } => "sauvegarde.echec",
+            Error::Partage { .. } => "partage.echec",
             Error::SiteExiste { .. } => "site.existe",
             Error::CreationSite { .. } => "site.creation",
             Error::ConversionBase { .. } => "base.conversion",
@@ -304,6 +309,7 @@ impl Error {
             Error::SauvegardeAucuneBase { site } => json!({ "site": site }),
             Error::SauvegardeMoteur { fichier, source_moteur, cible } => json!({ "fichier": fichier, "source": source_moteur, "cible": cible }),
             Error::Sauvegarde { detail } => json!({ "detail": detail }),
+            Error::Partage { detail } => json!({ "detail": detail }),
             Error::SiteExiste { site } => json!({ "site": site }),
             Error::CreationSite { detail } => json!({ "detail": detail }),
             Error::ConversionBase { detail } => json!({ "detail": detail }),
@@ -402,6 +408,7 @@ mod tests {
             Error::SauvegardeAucuneBase { site: s() },
             Error::SauvegardeMoteur { fichier: s(), source_moteur: s(), cible: s() },
             Error::Sauvegarde { detail: s() },
+            Error::Partage { detail: s() },
             Error::SiteExiste { site: s() },
             Error::CreationSite { detail: s() },
             Error::ConversionBase { detail: s() },

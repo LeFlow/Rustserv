@@ -28,6 +28,22 @@ http {
     uwsgi_temp_path "{{ tmp }}/nginx/uwsgi";
     scgi_temp_path "{{ tmp }}/nginx/scgi";
 
+    # Partage d'un site (tunnel Cloudflare) : le tunnel envoie « Host: <site>.test » (bon
+    # site) et l'adresse publique dans X-Forwarded-Host. PHP reçoit l'adresse publique en
+    # HTTPS pour générer des liens valides depuis Internet.
+    map $http_x_forwarded_host $rustserv_host {
+        "~^[a-z0-9-]+\.trycloudflare\.com$" $http_x_forwarded_host;
+        default $http_host;
+    }
+    map $http_x_forwarded_host $rustserv_https {
+        "~^[a-z0-9-]+\.trycloudflare\.com$" on;
+        default $https;
+    }
+    map $http_x_forwarded_host $rustserv_port {
+        "~^[a-z0-9-]+\.trycloudflare\.com$" 443;
+        default $server_port;
+    }
+
     # Pools php-cgi : un processus par port, nginx répartit les requêtes.
 {% for u in upstreams %}
     upstream {{ u.name }} {
@@ -49,6 +65,9 @@ http {
             fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
             fastcgi_param PATH_INFO $fastcgi_path_info;
             fastcgi_param HTTP_PROXY "";
+            fastcgi_param HTTP_HOST $rustserv_host;
+            fastcgi_param SERVER_PORT $rustserv_port;
+            fastcgi_param HTTPS $rustserv_https if_not_empty;
         }
 {%- endmacro %}
 

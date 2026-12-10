@@ -85,6 +85,10 @@ DirectoryIndex index.php index.html index.htm
 # « proxy:balancer://… » que php-cgi ne sait pas ouvrir).
 ProxyFCGIBackendType GENERIC
 ProxyFCGISetEnvIf "true" SCRIPT_FILENAME "%{DOCUMENT_ROOT}%{reqenv:SCRIPT_NAME}"
+# Partage d'un site (tunnel Cloudflare) : adresse publique (X-Forwarded-Host) et HTTPS pour PHP.
+ProxyFCGISetEnvIf "%{HTTP:X-Forwarded-Host} =~ /^[a-z0-9-]+\.trycloudflare\.com$/" HTTP_HOST "%{HTTP:X-Forwarded-Host}"
+ProxyFCGISetEnvIf "%{HTTP:X-Forwarded-Host} =~ /^[a-z0-9-]+\.trycloudflare\.com$/" HTTPS "on"
+ProxyFCGISetEnvIf "%{HTTP:X-Forwarded-Host} =~ /^[a-z0-9-]+\.trycloudflare\.com$/" SERVER_PORT "443"
 
 # Pools php-cgi : Apache répartit les requêtes entre les processus.
 {% for u in upstreams %}

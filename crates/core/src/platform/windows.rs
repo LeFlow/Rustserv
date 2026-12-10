@@ -421,57 +421,6 @@ pub fn boite_erreur(titre: &str, texte: &str) {
     unsafe { MessageBoxW(std::ptr::null_mut(), m.as_ptr(), t.as_ptr(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND) };
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn trouve_le_proprietaire_d_un_port() {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        let owner = port_owner(port).expect("port en écoute non détecté");
-        assert_eq!(owner.pid, std::process::id());
-        assert!(owner.name.unwrap().to_lowercase().ends_with(".exe"));
-        drop(l);
-        assert!(port_owner(port).is_none());
-    }
-
-    #[test]
-    fn version_vcruntime_lisible() {
-        // Présent sur quasiment toutes les machines Windows ; on vérifie juste le format.
-        if let Some(v) = vcruntime_version() {
-            assert!(v.starts_with("14."), "{v}");
-        }
-    }
-
-    #[test]
-    fn instance_unique_et_demande_d_affichage() {
-        let cle = format!("test-{}", std::process::id());
-        let premiere = instance_unique(&cle).unwrap().expect("première instance");
-        assert!(instance_unique(&cle).unwrap().is_none(), "deuxième lancement refusé");
-        // Le second lancement a déclenché l'événement : la première le voit.
-        assert!(premiere.attendre_demande());
-        drop(premiere);
-        assert!(instance_unique(&cle).unwrap().is_some(), "verrou libéré");
-    }
-
-    #[test]
-    fn cle_run_ecriture_lecture_suppression() {
-        let nom = format!("Rustserv-test-{}", std::process::id());
-        assert_eq!(lancement_auto_lire(&nom), None);
-        lancement_auto_ecrire(&nom, Some(r#""C:\Dossier avec espaces\rustserv.exe" --demarrage-windows"#)).unwrap();
-        assert_eq!(lancement_auto_lire(&nom).as_deref(), Some(r#""C:\Dossier avec espaces\rustserv.exe" --demarrage-windows"#));
-        lancement_auto_ecrire(&nom, None).unwrap();
-        assert_eq!(lancement_auto_lire(&nom), None);
-        lancement_auto_ecrire(&nom, None).unwrap();
-    }
-
-    #[test]
-    fn evenement_inexistant() {
-        assert!(!signal_named_event("RustservEvenementQuiNExistePas"));
-    }
-}
-
 // ------------------------------------------------------------------ Démarrage avec Windows
 
 /// Clé « Run » du compte (pas d'admin) : programmes lancés à l'ouverture de session.
@@ -573,5 +522,56 @@ impl InstanceUnique {
         use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
         use windows_sys::Win32::System::Threading::{WaitForSingleObject, INFINITE};
         unsafe { WaitForSingleObject(self.afficher.0, INFINITE) == WAIT_OBJECT_0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trouve_le_proprietaire_d_un_port() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let owner = port_owner(port).expect("port en écoute non détecté");
+        assert_eq!(owner.pid, std::process::id());
+        assert!(owner.name.unwrap().to_lowercase().ends_with(".exe"));
+        drop(l);
+        assert!(port_owner(port).is_none());
+    }
+
+    #[test]
+    fn version_vcruntime_lisible() {
+        // Présent sur quasiment toutes les machines Windows ; on vérifie juste le format.
+        if let Some(v) = vcruntime_version() {
+            assert!(v.starts_with("14."), "{v}");
+        }
+    }
+
+    #[test]
+    fn instance_unique_et_demande_d_affichage() {
+        let cle = format!("test-{}", std::process::id());
+        let premiere = instance_unique(&cle).unwrap().expect("première instance");
+        assert!(instance_unique(&cle).unwrap().is_none(), "deuxième lancement refusé");
+        // Le second lancement a déclenché l'événement : la première le voit.
+        assert!(premiere.attendre_demande());
+        drop(premiere);
+        assert!(instance_unique(&cle).unwrap().is_some(), "verrou libéré");
+    }
+
+    #[test]
+    fn cle_run_ecriture_lecture_suppression() {
+        let nom = format!("Rustserv-test-{}", std::process::id());
+        assert_eq!(lancement_auto_lire(&nom), None);
+        lancement_auto_ecrire(&nom, Some(r#""C:\Dossier avec espaces\rustserv.exe" --demarrage-windows"#)).unwrap();
+        assert_eq!(lancement_auto_lire(&nom).as_deref(), Some(r#""C:\Dossier avec espaces\rustserv.exe" --demarrage-windows"#));
+        lancement_auto_ecrire(&nom, None).unwrap();
+        assert_eq!(lancement_auto_lire(&nom), None);
+        lancement_auto_ecrire(&nom, None).unwrap();
+    }
+
+    #[test]
+    fn evenement_inexistant() {
+        assert!(!signal_named_event("RustservEvenementQuiNExistePas"));
     }
 }

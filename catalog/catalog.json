@@ -15,6 +15,19 @@
         }
       ]
     },
+    "cloudflared": {
+      "name": "cloudflared (partage)",
+      "category": "tool",
+      "homepage": "https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/",
+      "releases": [
+        {
+          "version": "2026.12.0",
+          "url": "https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-windows-amd64.exe",
+          "sha256": "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba",
+          "file": "cloudflared.exe"
+        }
+      ]
+    },
     "composer": {
       "name": "Composer",
       "category": "tool",

@@ -263,6 +263,24 @@
     "restauree_avec_copie": "Backup from {date} restored. The previous state was backed up (“automatic” row).",
     "supprimer": "Delete this backup"
   },
+  "partage": {
+    "menu": "Share on the Internet",
+    "titre": "Share “{site}” on the Internet",
+    "explication": "Rustserv creates a temporary public address (https://…trycloudflare.com) using Cloudflare's free service, no account needed. Ideal to show a site to a client or test it on a phone over mobile data.",
+    "avertissement": "Anyone with the link can see the site (and log in if the admin area is open) while sharing is active. Stop it as soon as you are done; it also stops when you quit Rustserv.",
+    "wordpress": "WordPress: the site's addresses are replaced with the public address only while sharing (temporary module removed when it stops).",
+    "demarrer": "Start sharing",
+    "en_cours": "Opening the tunnel…",
+    "premiere_fois": "The first time, Rustserv downloads cloudflared (about 55 MB).",
+    "actif": "Site shared at this address:",
+    "delai": "The address may take a few seconds to respond.",
+    "copier": "Copy",
+    "copie": "Copied",
+    "ouvrir": "Open",
+    "arreter": "Stop sharing",
+    "depuis": "Shared since {heure}",
+    "badge": "shared"
+  },
   "creation": {
     "ouvrir": "New site",
     "titre": "New site",
@@ -469,6 +487,9 @@
       "wordpress_postgresql": "“{site}” is a WordPress site: WordPress only works with MariaDB or MySQL, not PostgreSQL.",
       "cible_non_vide": "The database “{base}” already exists in {moteur} and contains tables: delete it (Adminer) or rename it before migrating the site. Nothing was changed.",
       "conversion": "The database conversion failed. The original database was not changed.\n{detail}"
+    },
+    "partage": {
+      "echec": "Sharing the site could not start.\n{detail}"
     },
     "sauvegarde": {
       "aucune_base": "No database was found for “{site}”: Rustserv reads it from wp-config.php (WordPress), .env (Laravel) or DATABASE_URL (Symfony).",

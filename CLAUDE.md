@@ -91,6 +91,8 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.js
   (`run::supprimer_base`), erreurs de base converties en `site.creation`.
 - Base : nom = nom du site avec `_` (`mon-site` → `mon_site`, puis `_2`…). WordPress + PostgreSQL refusé ;
   Laravel/Symfony + PostgreSQL : `pgsql`/`pdo_pgsql` activées dans le PHP du site.
+- WordPress : `.htaccess` standard écrit s'il manque (WP-CLI `rewrite --hard` ne l'écrit pas en CLI →
+  articles en 404 sous Apache).
 - **WordPress téléchargé par Rustserv**, pas par `wp core download` : WP-CLI décompresse dans
   tmp/ où les chemins de WP 7 dépassent 260 caractères, et se rabat sur un `tar` hors PATH.
   API `version-check/1.7` → zip `downloads.wordpress.org/release/` (HTTPS, **SHA-1** publié : pas de
@@ -148,6 +150,24 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.js
 - Sauvegarde auto aussi avant `site_set_base` (non bloquante). Auto : 10 gardées par site ; manuelles jamais supprimées.
 - Tests : psql reçoit `-c` en ANSI sous Windows (accents) → requêtes envoyées sur stdin ; le client
   MySQL Windows termine ses lignes par `\r\r\n`. Test réel : `sauvegarde_et_restauration_reelles` (`target/pile-bases`).
+
+## Partage d'un site sur Internet (`partage.rs`)
+
+- Choix utilisateur (2026-12-10) : **cloudflared** (paquet catalogue, exe GitHub, SHA256 = digest),
+  « tunnel rapide » sans compte → `https://<mots>.trycloudflare.com`. Sites → menu Ouvrir →
+  « Partager sur Internet » (`Partage.svelte`, badge « partagé ») ; commandes `site_partager`
+  (installe cloudflared, démarre web + base du site), `site_partages`, `site_partage_arreter`.
+- `cloudflared tunnel --url http://127.0.0.1:<http> --http-host-header <site>.<tld>` (bon vhost sans
+  changer la config), `USERPROFILE`/`HOME` = tmp/cloudflared (un config.yml perso bloquerait),
+  Job Object (arrêt avec Rustserv), journal `logs/partage-<site>.log`.
+- Adresse publique dans `X-Forwarded-Host` : nginx (`map` → `$rustserv_host/https/port`) et Apache
+  (`ProxyFCGISetEnvIf`) donnent à PHP `HTTP_HOST` public, `HTTPS=on`, port 443 — seulement pour
+  `*.trycloudflare.com`. WordPress : module `wp-content/mu-plugins/rustserv-partage.php` (filtres
+  home/siteurl/wp_redirect + `ob_start` remplaçant domaine:port local), retiré à l'arrêt, et au
+  démarrage de Rustserv (`partage::nettoyer`) après un arrêt brutal.
+- L'adresse n'est rendue qu'après « Registered tunnel connection » (sinon « nom inconnu » mis en
+  cache négatif par Windows). Test réel `partage_sur_internet_reel` (nginx + Apache, PHP + WordPress).
+- Redis : **laissé de côté** (pas de build Windows officiel).
 
 ## Mailpit (e-mails de test)
 

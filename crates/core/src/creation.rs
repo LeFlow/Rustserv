@@ -101,6 +101,20 @@ pub struct Resultat {
 const DELAI_COMPOSER: u64 = 1200;
 const DELAI_WP: u64 = 600;
 
+/// .htaccess standard de WordPress (permaliens sous Apache).
+const HTACCESS_WORDPRESS: &str = "# BEGIN WordPress\r
+<IfModule mod_rewrite.c>\r
+RewriteEngine On\r
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]\r
+RewriteBase /\r
+RewriteRule ^index\\.php$ - [L]\r
+RewriteCond %{REQUEST_FILENAME} !-f\r
+RewriteCond %{REQUEST_FILENAME} !-d\r
+RewriteRule . /index.php [L]\r
+</IfModule>\r
+# END WordPress\r
+";
+
 /// Le nom est-il utilisable pour un nouveau site (`mon-site` → `mon-site.test`) ?
 pub fn verifier_nom(paths: &Paths, nom: &str) -> Result<()> {
     if !crate::sites::valid_name(nom) || nom.chars().any(|c| c.is_ascii_uppercase()) {
@@ -376,8 +390,14 @@ async fn etapes(
             ];
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             php(paths, &php_site, &ini, dossier, &wp(&args), DELAI_WP).await?;
-            // Adresses « jolies » (/mon-article/) : nginx les gère déjà ; --hard écrit le .htaccess pour Apache.
+            // Adresses « jolies » (/mon-article/) : nginx les gère déjà ; Apache a besoin du
+            // .htaccess, que WP-CLI n'écrit pas (il ne détecte pas mod_rewrite en ligne de
+            // commande) : bloc standard de WordPress écrit s'il manque.
             php(paths, &php_site, &ini, dossier, &wp(&["rewrite", "structure", "/%postname%/", "--hard"]), DELAI_WP).await?;
+            let htaccess = dossier.join(".htaccess");
+            if !htaccess.exists() {
+                std::fs::write(&htaccess, HTACCESS_WORDPRESS).map_err(|e| Error::fichier(&htaccess, e))?;
+            }
             // Français (sauf interface en anglais) : facultatif (traduction indisponible = site
             // en anglais, pas un échec).
             if demande.langue.as_deref() != Some("en") {

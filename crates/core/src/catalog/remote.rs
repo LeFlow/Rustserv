@@ -10,6 +10,7 @@
 //! | wp-cli   | GitHub (wp-cli/wp-cli)                   | publiée (digest GitHub)          |
 //! | mailpit  | GitHub (axllent/mailpit)                 | publiée (digest GitHub)          |
 //! | nodejs   | nodejs.org/dist/index.json (LTS)         | publiée (SHASUMS256.txt)         |
+//! | cloudflared | GitHub (cloudflare/cloudflared)       | publiée (digest GitHub)          |
 //! | nginx    | nginx.org/en/download.html               | **calculée** au téléchargement   |
 //! | mysql    | sondage cdn.mysql.com (`sonder_bases`)    | **calculée** au téléchargement   |
 //! | postgresql | sondage get.enterprisedb.com            | **calculée** au téléchargement   |
@@ -166,6 +167,13 @@ async fn wp_cli(client: &reqwest::Client) -> Result<Vec<Release>> {
     Ok(vec![r])
 }
 
+async fn cloudflared(client: &reqwest::Client) -> Result<Vec<Release>> {
+    let (v, url, sha) = github(client, "cloudflare/cloudflared", |n, _| n == "cloudflared-windows-amd64.exe").await?;
+    let mut r = release(&v, url, sha);
+    r.file = Some("cloudflared.exe".into());
+    Ok(vec![r])
+}
+
 async fn mailpit(client: &reqwest::Client) -> Result<Vec<Release>> {
     let (v, url, sha) = github(client, "axllent/mailpit", |n, _| n == "mailpit-windows-amd64.zip").await?;
     Ok(vec![release(&v, url, sha)])
@@ -214,7 +222,7 @@ async fn nodejs(client: &reqwest::Client) -> Result<Vec<Release>> {
 
 /// Interroge toutes les sources (en parallèle).
 pub async fn fetch_all(client: &reqwest::Client) -> Trouvailles {
-    let (php, ng, ap, ma, co, ad, wp, mp, nd) = tokio::join!(
+    let (php, ng, ap, ma, co, ad, wp, mp, nd, cf) = tokio::join!(
         php_remote::fetch(client),
         nginx(client),
         apache(client),
@@ -223,10 +231,11 @@ pub async fn fetch_all(client: &reqwest::Client) -> Trouvailles {
         adminer(client),
         wp_cli(client),
         mailpit(client),
-        nodejs(client)
+        nodejs(client),
+        cloudflared(client)
     );
     let mut t = Trouvailles::default();
-    for (id, res) in [("php", php), ("nginx", ng), ("apache", ap), ("mariadb", ma), ("composer", co), ("adminer", ad), ("wp-cli", wp), ("mailpit", mp), ("nodejs", nd)] {
+    for (id, res) in [("php", php), ("nginx", ng), ("apache", ap), ("mariadb", ma), ("composer", co), ("adminer", ad), ("wp-cli", wp), ("mailpit", mp), ("nodejs", nd), ("cloudflared", cf)] {
         match res {
             Ok(v) => t.releases.extend(v.into_iter().map(|r| (id.to_string(), r))),
             Err(e) => {

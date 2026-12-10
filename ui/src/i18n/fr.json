@@ -263,6 +263,24 @@
     "restauree_avec_copie": "Sauvegarde du {date} restaurée. L'état précédent a été sauvegardé (ligne « automatique »).",
     "supprimer": "Supprimer cette sauvegarde"
   },
+  "partage": {
+    "menu": "Partager sur Internet",
+    "titre": "Partager « {site} » sur Internet",
+    "explication": "Rustserv crée une adresse publique temporaire (https://…trycloudflare.com) grâce au service gratuit de Cloudflare, sans compte. Idéal pour montrer un site à un client ou le tester sur un téléphone en 4G.",
+    "avertissement": "Toute personne qui a le lien peut voir le site (et s'y connecter si l'administration est ouverte) tant que le partage est actif. Arrêtez-le dès que vous avez fini ; il s'arrête aussi en quittant Rustserv.",
+    "wordpress": "WordPress : les adresses du site sont remplacées par l'adresse publique pendant le partage uniquement (module temporaire retiré à l'arrêt).",
+    "demarrer": "Démarrer le partage",
+    "en_cours": "Ouverture du tunnel…",
+    "premiere_fois": "La première fois, Rustserv télécharge cloudflared (environ 55 Mo).",
+    "actif": "Site partagé à cette adresse :",
+    "delai": "L'adresse peut mettre quelques secondes à répondre.",
+    "copier": "Copier",
+    "copie": "Copié",
+    "ouvrir": "Ouvrir",
+    "arreter": "Arrêter le partage",
+    "depuis": "Partagé depuis {heure}",
+    "badge": "partagé"
+  },
   "creation": {
     "ouvrir": "Nouveau site",
     "titre": "Nouveau site",
@@ -469,6 +487,9 @@
       "wordpress_postgresql": "« {site} » est un site WordPress : WordPress ne fonctionne qu'avec MariaDB ou MySQL, pas avec PostgreSQL.",
       "cible_non_vide": "La base « {base} » existe déjà dans {moteur} et contient des tables : supprimez-la (Adminer) ou renommez-la avant de migrer le site. Rien n'a été modifié.",
       "conversion": "La conversion de la base a échoué. La base d'origine n'a pas été modifiée.\n{detail}"
+    },
+    "partage": {
+      "echec": "Le partage du site n'a pas pu démarrer.\n{detail}"
     },
     "sauvegarde": {
       "aucune_base": "Aucune base de données n'a été trouvée pour « {site} » : Rustserv la lit dans wp-config.php (WordPress), .env (Laravel) ou DATABASE_URL (Symfony).",

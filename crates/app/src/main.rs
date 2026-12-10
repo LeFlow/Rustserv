@@ -47,6 +47,8 @@ fn main() {
         demarrage::corriger_apres_deplacement(&exe);
     }
     // Dossier déplacé (version portable copiée ailleurs) : chemins des configurations corrigés.
+    // Modules WordPress de partage laissés par un arrêt brutal.
+    rustserv_core::partage::nettoyer(&paths);
     if let Err(e) = rustserv_core::relocation::relocate(&paths) {
         tracing::error!(erreur = %e, "correction des chemins après déplacement impossible");
     }
@@ -102,6 +104,9 @@ fn main() {
             site_commands::sites_refresh,
             site_commands::site_create,
             site_commands::site_vscode_debug,
+            site_commands::site_partages,
+            site_commands::site_partager,
+            site_commands::site_partage_arreter,
             ext_commands::php_xdebug_get,
             ext_commands::php_xdebug_demarrage,
             mariadb_commands::site_backups,
@@ -259,6 +264,7 @@ pub(crate) fn quit(app: tauri::AppHandle) {
         let sup = app.state::<state::AppState>().supervisor().clone();
         tracing::info!("arrêt de tous les services avant de quitter");
         app.state::<state::AppState>().terminals.close_all();
+        app.state::<state::AppState>().partages.tout_arreter();
         sup.stop_all().await;
         app.exit(0);
     });

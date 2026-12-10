@@ -14,6 +14,7 @@
   import Import from "./Import.svelte";
   import NouveauSite from "./NouveauSite.svelte";
   import Sauvegardes from "./Sauvegardes.svelte";
+  import Partage from "./Partage.svelte";
 
   let { allerAuTerminal }: { allerAuTerminal: () => void } = $props();
 
@@ -30,6 +31,13 @@
   let creationOuverte = $state(false);
   /** Site dont les sauvegardes de base sont affichées. */
   let sauvegardesDe = $state<string | null>(null);
+  /** Site dont le dialogue de partage est ouvert, et sites actuellement partagés. */
+  let partageDe = $state<SiteView | null>(null);
+  let partages = $state<Record<string, string>>({});
+
+  async function chargerPartages() {
+    partages = Object.fromEntries((await api.sitePartages().catch(() => [])).map((p) => [p.site, p.url]));
+  }
   /** Résultat de « Déboguer avec VS Code » (launch.json). */
   let vscode = $state<{ site: string; c: ConfigVscode } | null>(null);
 
@@ -176,7 +184,10 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
     }
   }
 
-  onMount(charger);
+  onMount(() => {
+    charger();
+    chargerPartages();
+  });
 
   async function executer(cle: string, f: () => Promise<string | void>) {
     erreur = info = null;
@@ -378,6 +389,10 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
   </div>
 {/if}
 
+{#if partageDe}
+  <Partage site={partageDe.name} wordpress={partageDe.wordpress} fermer={() => (partageDe = null)} change={chargerPartages} />
+{/if}
+
 {#if sauvegardesDe}
   <Sauvegardes site={sauvegardesDe} fermer={() => (sauvegardesDe = null)} />
 {/if}
@@ -456,6 +471,7 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
         <tr>
           <td>
             <strong class="nom">{s.name}</strong>
+            {#if partages[s.name]}<button class="partage" title={partages[s.name]} onclick={() => (partageDe = s)}>🌍 {t("partage.badge")}</button>{/if}
             <div class="muted petit mono" title={s.root}>{s.host}{s.root !== s.dir ? ` → ${s.root.replace(s.dir, "").replaceAll("\\", "/")}` : ""}</div>
           </td>
           <td class="col-type">{#if s.type_site}<LogoSite type={s.type_site} />{/if}</td>
@@ -521,6 +537,7 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
                   <button onclick={() => ouvrirConfig(s.name)}>⚙ {t("sites.config_menu")}</button>
                   <button onclick={() => { menuOuvert = null; sauvegardesDe = s.name; }}>💾 {t("sauvegardes.menu")}</button>
                   <button onclick={() => configurerVscode(s.name)}>🐞 {t("xdebug.vscode_menu")}</button>
+                  <button onclick={() => { menuOuvert = null; partageDe = s; }}>🌍 {t("partage.menu")}</button>
                 </div>
               {/if}
             </div>
@@ -560,6 +577,7 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
   .actions { text-align: right; }
   .actions button { margin: 2px 0 2px 4px; white-space: nowrap; }
   .nom { white-space: nowrap; }
+  .partage { margin-left: 6px; padding: 0 8px; font-size: 11px; border-radius: 10px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; }
   td .mono { white-space: nowrap; }
   /* Fenêtre étroite (taille par défaut) : boutons d'action en icônes seules, libellé en infobulle. */
   @media (max-width: 1300px) {

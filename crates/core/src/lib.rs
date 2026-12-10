@@ -18,6 +18,7 @@ pub mod fichiers;
 pub mod hosts;
 pub mod migration;
 pub mod orchestrator;
+pub mod partage;
 pub mod paths;
 pub mod php;
 pub mod platform;

@@ -458,6 +458,14 @@ export interface ProgressionImport {
   detail: string;
 }
 
+/** Site partagé sur Internet (tunnel Cloudflare). */
+export interface EtatPartage {
+  site: string;
+  url: string;
+  /** Horodatage Unix du démarrage. */
+  depuis: number;
+}
+
 export const api = {
   migrationDetect: () => invoke<Detection>("migration_detect"),
   siteWpFix: (site: string) => invoke<{ ancienne: string | null; nouvelle: string }>("site_wp_fix", { site }),
@@ -511,6 +519,9 @@ export const api = {
   xdebugGet: (version: string) => invoke<ReglagesXdebug>("php_xdebug_get", { version }),
   xdebugDemarrage: (version: string, demarrage: DemarrageXdebug) => invoke<void>("php_xdebug_demarrage", { version, demarrage }),
   siteVscodeDebug: (site: string, langue: string) => invoke<ConfigVscode>("site_vscode_debug", { site, langue }),
+  sitePartages: () => invoke<EtatPartage[]>("site_partages"),
+  sitePartager: (site: string) => invoke<EtatPartage>("site_partager", { site }),
+  sitePartageArreter: (site: string) => invoke<void>("site_partage_arreter", { site }),
   siteBackups: (site: string) => invoke<SauvegardesSite>("site_backups", { site }),
   siteBackup: (site: string) => invoke<Sauvegarde>("site_backup", { site }),
   /** Renvoie la sauvegarde automatique de l'état précédent (null si la base n'existait pas). */

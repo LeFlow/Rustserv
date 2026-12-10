@@ -23,6 +23,8 @@ pub struct AppState {
     pub last_php_check: Mutex<Option<u64>>,
     /// Terminaux intégrés ouverts.
     pub terminals: rustserv_core::terminal::Terminals,
+    /// Sites partagés sur Internet (tunnels cloudflared).
+    pub partages: rustserv_core::partage::Partages,
     /// Des réglages ont été enregistrés pendant que des services tournaient :
     /// un redémarrage est nécessaire pour les appliquer.
     pub restart_pending: Mutex<bool>,
@@ -65,6 +67,7 @@ impl AppState {
             settings_warning,
             last_php_check: Mutex::new(None),
             terminals: Default::default(),
+            partages: Default::default(),
             restart_pending: Mutex::new(false),
             compat_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
         })
