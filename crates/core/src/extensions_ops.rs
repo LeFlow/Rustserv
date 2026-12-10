@@ -8,7 +8,7 @@ use crate::orchestrator::{Group, Orchestrator};
 use crate::php::extensions::{self, ExtContext, ExtensionInfo};
 use crate::php::pecl::{self, PeclRecord};
 use crate::php::profiles::{self, ProfilePlan};
-use crate::php::{ensure_php_ini, ini::IniFile, transaction, PhpCheck};
+use crate::php::{ensure_php_ini, ini::IniFile, transaction, xdebug, PhpCheck};
 use crate::process::ServiceState;
 use crate::settings::Settings;
 use serde::Serialize;
@@ -84,6 +84,30 @@ impl Orchestrator {
         tracing::info!(php_version, extension = name, enabled, "extension modifiée");
         self.reload_php_version(installer, settings, php_version).await?;
         Ok(check)
+    }
+
+    /// Réglages Xdebug du php.ini d'une version.
+    pub fn xdebug_reglages(&self, installer: &Installer, settings: &Settings, php_version: &str) -> Result<xdebug::Reglages> {
+        let php = self.php_pkg(installer, php_version)?;
+        let ini = ensure_php_ini(&self.paths, &php.path, &php.version, settings)?;
+        let texte = std::fs::read_to_string(&ini).map_err(|e| Error::fichier(&ini, e))?;
+        Ok(xdebug::lire(&IniFile::parse(&texte)))
+    }
+
+    /// Change le moment où Xdebug se connecte à l'éditeur, puis recharge PHP.
+    pub async fn xdebug_demarrage(&self, installer: &Installer, settings: &Settings, php_version: &str, d: xdebug::Demarrage) -> Result<()> {
+        let php = self.php_pkg(installer, php_version)?;
+        ensure_php_ini(&self.paths, &php.path, &php.version, settings)?;
+        let paths = self.paths.clone();
+        tokio::task::spawn_blocking(move || {
+            transaction::modify(&paths, &php.path, &php.version, |ini| {
+                xdebug::regler_demarrage(ini, d);
+                Ok(())
+            })
+        })
+        .await
+        .map_err(|e| Error::Interne(e.to_string()))??;
+        self.reload_php_version(installer, settings, php_version).await
     }
 
     /// Télécharge, installe et active une extension PECL. Retour arrière complet

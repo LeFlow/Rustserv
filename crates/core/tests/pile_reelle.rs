@@ -1661,3 +1661,152 @@ Deuxième");
         orch.stop(g).await.unwrap();
     }
 }
+
+/// Lit un paquet DBGp envoyé par Xdebug : `<longueur>\0<xml>\0`.
+async fn dbgp_lire(s: &mut tokio::net::TcpStream) -> String {
+    use tokio::io::AsyncReadExt;
+    let mut longueur = Vec::new();
+    loop {
+        let o = s.read_u8().await.expect("connexion Xdebug fermée");
+        if o == 0 {
+            break;
+        }
+        longueur.push(o);
+    }
+    let n: usize = String::from_utf8(longueur).unwrap().parse().unwrap();
+    let mut xml = vec![0; n + 1];
+    s.read_exact(&mut xml).await.unwrap();
+    String::from_utf8_lossy(&xml[..n]).into_owned()
+}
+
+async fn dbgp_commande(s: &mut tokio::net::TcpStream, c: &str) -> String {
+    use tokio::io::AsyncWriteExt;
+    s.write_all(format!("{c}\0").as_bytes()).await.unwrap();
+    dbgp_lire(s).await
+}
+
+/// Xdebug prêt à l'emploi (`target/pile-test`, PHP 8.3) : installation PECL + activation
+/// comme le bouton de l'interface, réglages posés, vraie session de débogage comme VS Code
+/// (script lancé par la configuration « lancer le script ouvert » : point d'arrêt, variable),
+/// puis page servie par nginx → Xdebug se connecte à l'éditeur. Xdebug est désactivé à la fin.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn xdebug_session_reelle() {
+    use rustserv_core::orchestrator::{Group, Orchestrator};
+    use rustserv_core::php::extensions::ExtState;
+    use rustserv_core::php::{transaction, xdebug};
+    use std::time::Duration;
+    let paths = Paths::new(racine());
+    paths.ensure_layout().unwrap();
+    let cat = Catalog::embedded().unwrap();
+    let inst = Installer::new(paths.clone()).unwrap();
+    installe(&inst, &cat, "php", Some("8.3")).await;
+    installe(&inst, &cat, "nginx", None).await;
+    let mut settings = Settings::default();
+    settings.ports.http = libre();
+    let installed = inst.installed().unwrap();
+    let php = Stack::new(&paths, &settings, &installed).default_php().unwrap().clone();
+    let v = php.version.clone();
+    let orch = Orchestrator::new(paths.clone(), Supervisor::new().unwrap());
+
+    // 1. Activation comme dans l'interface : PECL si la DLL manque, sinon interrupteur.
+    let l = orch.extensions(&inst, &settings, &v).await.unwrap();
+    match l.iter().find(|e| e.name == "xdebug").map(|e| e.state) {
+        None => {
+            let r = orch.install_pecl(&inst, &settings, &v, "xdebug", &AtomicBool::new(false), &|_| {}).await.unwrap_or_else(|e| panic!("{e}\n{}", e.params()));
+            println!("Xdebug {} installé (PECL)", r.version);
+        }
+        Some(_) => {
+            orch.set_extension(&inst, &settings, &v, "xdebug", true).await.unwrap();
+        }
+    }
+    let l = orch.extensions(&inst, &settings, &v).await.unwrap();
+    assert_eq!(l.iter().find(|e| e.name == "xdebug").map(|e| e.state), Some(ExtState::Active));
+    let r = orch.xdebug_reglages(&inst, &settings, &v).unwrap();
+    println!("réglages : {r:?}");
+    assert_eq!(r.mode.as_deref(), Some("debug"));
+    assert_eq!(r.demarrage, Some(xdebug::Demarrage::Toujours));
+
+    // L'éditeur écoute sur un port libre (9003 peut être pris par un vrai VS Code).
+    let port = libre();
+    transaction::modify(&paths, &php.path, &v, |ini| {
+        ini.set("xdebug.client_port", &port.to_string());
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(orch.xdebug_reglages(&inst, &settings, &v).unwrap().port, port);
+    let ecoute = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+
+    // 2. Script lancé avec les arguments de launch.json (`runtimeArgs`).
+    let site = paths.www().join("debogage");
+    std::fs::create_dir_all(&site).unwrap();
+    let script = site.join("index.php");
+    std::fs::write(&script, "<?php\n$total = 0;\nforeach ([20, 22] as $n) {\n    $total += $n;\n}\necho \"total=$total\";\n").unwrap();
+    let ini = rustserv_core::php::php_ini_path(&paths, &v);
+    let lj: serde_json::Value = serde_json::from_str(&xdebug::launch_json(&php.path.join("php.exe"), &ini, port)).unwrap();
+    let mut args: Vec<String> = lj["configurations"][1]["runtimeArgs"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+    args.push(format!("-dxdebug.client_port={port}"));
+    args.push(script.display().to_string());
+    let processus = tokio::process::Command::new(lj["configurations"][1]["runtimeExecutable"].as_str().unwrap()).args(&args).output();
+    let session = async {
+        let (mut s, _) = tokio::time::timeout(Duration::from_secs(20), ecoute.accept()).await.expect("Xdebug ne s'est pas connecté").unwrap();
+        let init = dbgp_lire(&mut s).await;
+        assert!(init.contains("<init") && init.contains("index.php"), "{init}");
+        let uri = init.split("fileuri=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+        let r = dbgp_commande(&mut s, &format!("breakpoint_set -i 1 -t line -f {uri} -n 4")).await;
+        assert!(r.contains("id=\""), "{r}");
+        // Arrêt au 2e passage : $total vaut 20.
+        let r = dbgp_commande(&mut s, "run -i 2").await;
+        assert!(r.contains("status=\"break\""), "{r}");
+        let r = dbgp_commande(&mut s, "run -i 3").await;
+        assert!(r.contains("status=\"break\"") && r.contains("lineno=\"4\""), "{r}");
+        let r = dbgp_commande(&mut s, "property_get -i 4 -n $total").await;
+        assert!(r.contains("type=\"int\"") && r.contains("<![CDATA[20]]>"), "valeur de $total : {r}");
+        println!("point d'arrêt ligne 4 atteint, $total = 20");
+        let _ = dbgp_commande(&mut s, "breakpoint_remove -i 5 -d 1").await;
+        let r = dbgp_commande(&mut s, "run -i 6").await;
+        assert!(r.contains("status=\"stopping\"") || r.contains("status=\"stopped\""), "{r}");
+    };
+    let (sortie, ()) = tokio::join!(processus, session);
+    let sortie = sortie.unwrap();
+    assert_eq!(String::from_utf8_lossy(&sortie.stdout), "total=42");
+
+    // 3. Page servie par nginx + php-cgi : Xdebug se connecte à l'éditeur à chaque requête.
+    orch.start(Group::Web, &settings, &inst.installed().unwrap()).await.unwrap_or_else(|e| panic!("{e}\n{}", e.params()));
+    let requete = get(settings.ports.http, "localhost", "/debogage/");
+    let editeur = async {
+        let (mut s, _) = tokio::time::timeout(Duration::from_secs(20), ecoute.accept()).await.expect("pas de connexion depuis php-cgi").unwrap();
+        let init = dbgp_lire(&mut s).await;
+        assert!(init.contains("index.php"), "{init}");
+        println!("requête web : Xdebug connecté ({})", init.split("fileuri=\"").nth(1).unwrap().split('"').next().unwrap());
+        let _ = dbgp_commande(&mut s, "run -i 1").await;
+    };
+    let ((code, corps), ()) = tokio::join!(requete, editeur);
+    assert_eq!((code, corps.as_str()), (200, "total=42"));
+
+    // 4. Mode « sur demande » : sans XDEBUG_TRIGGER, pas de connexion.
+    orch.xdebug_demarrage(&inst, &settings, &v, xdebug::Demarrage::Declencheur).await.unwrap();
+    assert_eq!(get(settings.ports.http, "localhost", "/debogage/").await, (200, "total=42".into()));
+    assert!(tokio::time::timeout(Duration::from_millis(500), ecoute.accept()).await.is_err(), "connexion sans déclencheur");
+    let requete = get(settings.ports.http, "localhost", "/debogage/?XDEBUG_TRIGGER=1");
+    let editeur = async {
+        let (mut s, _) = tokio::time::timeout(Duration::from_secs(20), ecoute.accept()).await.expect("pas de connexion avec XDEBUG_TRIGGER").unwrap();
+        assert!(dbgp_lire(&mut s).await.contains("<init"));
+        let _ = dbgp_commande(&mut s, "run -i 1").await;
+    };
+    let ((code, _), ()) = tokio::join!(requete, editeur);
+    assert_eq!(code, 200);
+    println!("mode sur demande : connexion seulement avec XDEBUG_TRIGGER");
+
+    // Nettoyage : Xdebug désactivé (les autres tests utilisent ce PHP), réglages d'origine.
+    orch.xdebug_demarrage(&inst, &settings, &v, xdebug::Demarrage::Toujours).await.unwrap();
+    transaction::modify(&paths, &php.path, &v, |ini| {
+        ini.set("xdebug.client_port", "9003");
+        Ok(())
+    })
+    .unwrap();
+    orch.set_extension(&inst, &settings, &v, "xdebug", false).await.unwrap();
+    orch.stop(Group::Web).await.unwrap();
+    orch.stop(Group::Php).await.unwrap();
+    let _ = std::fs::remove_dir_all(&site);
+}

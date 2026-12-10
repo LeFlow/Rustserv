@@ -8,7 +8,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { t, tErreur } from "../i18n";
-  import { api, type ExtensionInfo, type InstallProgress, type PeclEntry, type Profile, type ProfilePlan } from "../lib/api";
+  import { api, type DemarrageXdebug, type ExtensionInfo, type InstallProgress, type PeclEntry, type Profile, type ProfilePlan, type ReglagesXdebug } from "../lib/api";
   import { formatOctets } from "../lib/format";
 
   let { version, ini, fermer }: { version: string; ini: string; fermer: () => void } = $props();
@@ -26,9 +26,12 @@
   let progression = $state<InstallProgress | null>(null);
   let plan = $state<ProfilePlan | null>(null);
 
+  let xdebug = $state<ReglagesXdebug | null>(null);
+
   async function charger() {
     try {
       extensions = await api.phpExtensions(version);
+      xdebug = await api.xdebugGet(version);
     } catch (e) {
       erreur = tErreur(e);
     } finally {
@@ -74,6 +77,26 @@
     executer(nom, async () => {
       const r = await api.peclInstall(version, nom);
       return t("ext.pecl_ok", { nom, version: r.version });
+    });
+  }
+
+  // ------------------------------------------------------------ Xdebug
+  const etatXdebug = $derived(extensions.find((e) => e.name === "xdebug")?.state ?? null);
+  const xdebugActif = $derived(etatXdebug === "active" || etatXdebug === "erreur");
+
+  function basculerXdebug() {
+    const activer = !xdebugActif;
+    executer("xdebug", async () => {
+      if (activer && etatXdebug === null) await api.peclInstall(version, "xdebug");
+      else await api.phpExtensionSet(version, "xdebug", activer);
+      return t(activer ? "xdebug.active" : "xdebug.desactive");
+    });
+  }
+
+  function changerDemarrage(d: DemarrageXdebug) {
+    executer("xdebug", async () => {
+      await api.xdebugDemarrage(version, d);
+      return t("xdebug.demarrage_ok");
     });
   }
 
@@ -130,6 +153,31 @@
     <p class="encours">⟳ {progression ? `${progression.package} : ${libelleProgression(progression)}` : t("ext.verification")}</p>
   {/if}
   {#if nbErreurs}<p class="erreur">{t("ext.en_erreur", { n: nbErreurs })}</p>{/if}
+
+  <h4>🐞 {t("xdebug.titre")}</h4>
+  <div class="xdebug">
+    <div class="ligne">
+      <label class="switch" title={t(xdebugActif ? "xdebug.etat_actif" : "xdebug.etat_inactif")}>
+        <input type="checkbox" checked={xdebugActif} disabled={!!occupe || chargement} onchange={basculerXdebug} />
+        <span></span>
+      </label>
+      <strong>{t(xdebugActif ? "xdebug.etat_actif" : etatXdebug === null ? "xdebug.etat_absent" : "xdebug.etat_inactif")}</strong>
+      {#if xdebugActif && xdebug}
+        <select value={xdebug.demarrage ?? ""} disabled={!!occupe} onchange={(e) => changerDemarrage(e.currentTarget.value as DemarrageXdebug)}>
+          {#if !xdebug.demarrage}<option value="">{t("xdebug.demarrage_perso")}</option>{/if}
+          <option value="toujours">{t("xdebug.demarrage_toujours")}</option>
+          <option value="declencheur">{t("xdebug.demarrage_declencheur")}</option>
+        </select>
+      {/if}
+    </div>
+    {#if xdebugActif && xdebug}
+      <p class="muted petit">{t(xdebug.demarrage === "declencheur" ? "xdebug.aide_declencheur" : "xdebug.aide_toujours", { port: xdebug.port })}</p>
+      <p class="muted petit">{t("xdebug.aide_vscode")}</p>
+      <p class="avert petit">{t("xdebug.lent")}</p>
+    {:else}
+      <p class="muted petit">{t(etatXdebug === null ? "xdebug.aide_absent" : "xdebug.aide_inactif")}</p>
+    {/if}
+  </div>
 
   <h4>{t("ext.profils")}</h4>
   <div class="profils">
@@ -218,6 +266,10 @@
   h4 { margin: 16px 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
   .espace { flex: 1; }
   .profils, .pecl, .boutons { display: flex; gap: 8px; flex-wrap: wrap; }
+  .xdebug { border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; }
+  .xdebug .ligne { display: flex; align-items: center; gap: 12px; }
+  .xdebug p { margin: 6px 0 0; }
+  .xdebug select { font: inherit; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
   .plan { border: 1px dashed var(--border); border-radius: 6px; padding: 10px 14px; margin-top: 10px; }
   .plan ul { margin: 6px 0; padding-left: 20px; }
   .filtres { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }

@@ -148,6 +148,24 @@ export interface MigrationReport {
   dll_copiees: string[];
 }
 
+// ------------------------------------------------------------ Xdebug
+
+export type DemarrageXdebug = "toujours" | "declencheur";
+
+export interface ReglagesXdebug {
+  mode: string | null;
+  /** null : valeur réglée à la main (ni « yes » ni « trigger »). */
+  demarrage: DemarrageXdebug | null;
+  port: number;
+}
+
+export interface ConfigVscode {
+  fichier: string;
+  /** false : un launch.json personnel existait déjà (laissé intact) ; `contenu` est à copier. */
+  ecrit: boolean;
+  contenu: string;
+}
+
 // ------------------------------------------------------------ sauvegardes de bases
 
 export interface Sauvegarde {
@@ -473,6 +491,9 @@ export const api = {
   phpCheckUpdates: () => invoke<string[]>("php_check_updates"),
   phpUpgrade: (branch: string, keepOld: boolean) => invoke<MigrationReport>("php_upgrade", { branch, keepOld }),
   sitesList: () => invoke<SiteView[]>("sites_list"),
+  xdebugGet: (version: string) => invoke<ReglagesXdebug>("php_xdebug_get", { version }),
+  xdebugDemarrage: (version: string, demarrage: DemarrageXdebug) => invoke<void>("php_xdebug_demarrage", { version, demarrage }),
+  siteVscodeDebug: (site: string) => invoke<ConfigVscode>("site_vscode_debug", { site }),
   siteBackups: (site: string) => invoke<SauvegardesSite>("site_backups", { site }),
   siteBackup: (site: string) => invoke<Sauvegarde>("site_backup", { site }),
   /** Renvoie la sauvegarde automatique de l'état précédent (null si la base n'existait pas). */

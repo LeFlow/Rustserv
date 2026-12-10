@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { t, tErreur } from "../i18n";
-  import { api, nomMoteur, type BaseVersion, type HostsStatus, type PhpVersionView, type PlanPhp, type Rapport, type RapportConversion, type SiteConfig, type SiteView, type SslStatus } from "../lib/api";
+  import { api, nomMoteur, type BaseVersion, type ConfigVscode, type HostsStatus, type PhpVersionView, type PlanPhp, type Rapport, type RapportConversion, type SiteConfig, type SiteView, type SslStatus } from "../lib/api";
   import LogoSite from "../components/LogoSite.svelte";
   import { nouveauTerminal } from "../lib/terminaux.svelte";
   import Import from "./Import.svelte";
@@ -30,6 +30,17 @@
   let creationOuverte = $state(false);
   /** Site dont les sauvegardes de base sont affichées. */
   let sauvegardesDe = $state<string | null>(null);
+  /** Résultat de « Déboguer avec VS Code » (launch.json). */
+  let vscode = $state<{ site: string; c: ConfigVscode } | null>(null);
+
+  async function configurerVscode(site: string) {
+    menuOuvert = null;
+    try {
+      vscode = { site, c: await api.siteVscodeDebug(site) };
+    } catch (e) {
+      erreur = tErreur(e);
+    }
+  }
   let bases = $state<BaseVersion[]>([]);
   /** Base par défaut des sites sans choix (MariaDB par défaut, sinon MySQL, sinon PostgreSQL). */
   const baseDefaut = $derived((["mariadb", "mysql", "postgresql"] as const).map((m) => bases.find((b) => b.moteur === m && b.defaut)).find((b) => b));
@@ -389,6 +400,33 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
   </div>
 {/if}
 
+{#if vscode}
+  {@const v = vscode}
+  <!-- Configuration de débogage VS Code du site. -->
+  <div class="voile" role="presentation" onclick={() => (vscode = null)}>
+    <div class="dialogue carte vscode" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (vscode = null)}>
+      <h3>🐞 {t("xdebug.vscode_titre", { site: v.site })}</h3>
+      {#if v.c.ecrit}
+        <p class="ok">✓ {t("xdebug.vscode_ecrit")} <span class="mono">{v.c.fichier}</span></p>
+      {:else}
+        <p class="avert">{t("xdebug.vscode_existant", { fichier: v.c.fichier })}</p>
+        <textarea class="mono" readonly rows="10">{v.c.contenu}</textarea>
+        <button class="lien" onclick={() => navigator.clipboard.writeText(v.c.contenu)}>{t("creation.copier")}</button>
+      {/if}
+      <ol class="petit">
+        <li>{t("xdebug.vscode_etape1")}</li>
+        <li>{t("xdebug.vscode_etape2")}</li>
+        <li>{t("xdebug.vscode_etape3")}</li>
+        <li>{t("xdebug.vscode_etape4")}</li>
+      </ol>
+      <div class="dialogue-boutons">
+        <button onclick={() => api.openPath(sites.find((x) => x.name === v.site)?.dir ?? "").catch((e) => (erreur = tErreur(e)))}>📁 {t("sites.ouvrir_dossier")}</button>
+        <button class="primaire" onclick={() => (vscode = null)}>{t("sites.fermer")}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if confirmation}
   {@const c = confirmation}
   <!-- Confirmation avant migration. -->
@@ -482,6 +520,7 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
                   <button onclick={() => { menuOuvert = null; api.openPath(s.dir).catch((e) => (erreur = tErreur(e))); }}>📁 {t("sites.ouvrir_dossier")}</button>
                   <button onclick={() => ouvrirConfig(s.name)}>⚙ {t("sites.config_menu")}</button>
                   <button onclick={() => { menuOuvert = null; sauvegardesDe = s.name; }}>💾 {t("sauvegardes.menu")}</button>
+                  <button onclick={() => configurerVscode(s.name)}>🐞 {t("xdebug.vscode_menu")}</button>
                 </div>
               {/if}
             </div>
@@ -538,6 +577,10 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
   .dialogue { max-width: 520px; padding: 18px 20px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); }
   .dialogue h3 { margin: 0 0 10px; }
   .dialogue.config { max-width: 820px; width: 90vw; }
+  .dialogue.vscode { max-width: 640px; }
+  .vscode textarea { width: 100%; box-sizing: border-box; font-size: 12px; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; }
+  .vscode ol { padding-left: 20px; }
+  .vscode ol li { margin: 4px 0; }
   .config textarea { width: 100%; box-sizing: border-box; min-height: 320px; resize: vertical; font-size: 12.5px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); tab-size: 4; }
   .config pre.erreur { white-space: pre-wrap; max-height: 160px; overflow: auto; }
   .case { display: block; margin: 6px 0; }
@@ -546,6 +589,7 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
   .dialogue-boutons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
   .petit { font-size: 12px; }
   .avert { color: var(--accent); }
+  .ok { color: var(--ok); }
   .erreur { color: var(--danger); white-space: pre-wrap; font-family: inherit; }
   .info { color: var(--ok); }
 </style>

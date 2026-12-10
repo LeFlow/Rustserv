@@ -9,6 +9,7 @@ pub mod profiles;
 pub mod setup;
 pub mod transaction;
 pub mod upgrade;
+pub mod xdebug;
 
 pub use check::{check, PhpCheck};
 pub use setup::{ensure_php_ini, php_ini_path, pool_ports};

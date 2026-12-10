@@ -23,6 +23,17 @@ pub async fn php_extension_set(state: State<'_, AppState>, version: String, name
     state.orchestrator.set_extension(&state.installer, &state.settings(), &version, &name, enabled).await.map(|_| ())
 }
 
+/// Réglages Xdebug d'une version de PHP.
+#[tauri::command]
+pub fn php_xdebug_get(state: State<'_, AppState>, version: String) -> Result<rustserv_core::php::xdebug::Reglages> {
+    state.orchestrator.xdebug_reglages(&state.installer, &state.settings(), &version)
+}
+
+#[tauri::command]
+pub async fn php_xdebug_demarrage(state: State<'_, AppState>, version: String, demarrage: rustserv_core::php::xdebug::Demarrage) -> Result<()> {
+    state.orchestrator.xdebug_demarrage(&state.installer, &state.settings(), &version, demarrage).await
+}
+
 #[derive(Serialize)]
 pub struct PeclEntry {
     name: &'static str,

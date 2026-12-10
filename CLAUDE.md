@@ -97,6 +97,20 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.js
   Symfony : `symfony/skeleton` + `composer require webapp`, `DATABASE_URL` dans `.env.local`.
 - Durées mesurées : WordPress ~20 s, Laravel ~2,5 min, Symfony ~1,5 min. Test réel : `creation_de_sites_reelle`.
 
+## Xdebug prêt à l'emploi (`php/xdebug.rs`)
+
+- Activer Xdebug (bloc en tête du panneau Extensions : PECL s'il manque, sinon interrupteur) pose
+  dans `extensions::enable` les réglages **absents** : `xdebug.mode=debug`, `start_with_request=yes`,
+  `client_host=127.0.0.1`, `client_port=9003`, `log_level=0` (sinon « Could not connect to debugging
+  client » à chaque requête sans éditeur). Xdebug toujours chargé **après** OPcache.
+- Mode de démarrage : `php_xdebug_demarrage` (toujours / déclencheur `XDEBUG_TRIGGER`), via `transaction::modify`.
+- Sites → menu Ouvrir → « Déboguer avec VS Code » (`site_vscode_debug`) : `.vscode/launch.json`
+  (extension « PHP Debug ») : écoute 9003 + « lancer le script ouvert » (`runtimeExecutable` = php.exe
+  du site, `-c` php.ini de etc/). Réécrit seulement s'il vient de Rustserv ; un fichier personnel
+  est laissé intact (contenu affiché à copier). Chemins absolus : à régénérer après déplacement du dossier.
+- Test réel `xdebug_session_reelle` (`target/pile-test`) : vraie session DBGp (point d'arrêt, variable),
+  page nginx → connexion, mode déclencheur ; Xdebug désactivé à la fin.
+
 ## Sauvegarde / restauration de bases (`sauvegarde.rs`)
 
 - Page Sites → menu « Ouvrir » → « Sauvegardes de la base » (`Sauvegardes.svelte`) ; commandes

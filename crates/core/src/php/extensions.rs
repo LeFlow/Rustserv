@@ -268,6 +268,13 @@ fn enable_rec(ini: &mut IniFile, ctx: &ExtContext, version: &str, name: &str, ou
     if name == "opcache" {
         reglages_opcache_dev(ini);
     }
+    if name == "xdebug" {
+        super::xdebug::reglages_par_defaut(ini);
+    }
+    // Xdebug doit être chargé après OPcache (recommandation d'Xdebug).
+    if matches!(name, "opcache" | "xdebug") {
+        ini.ensure_loaded_before("opcache", "xdebug");
+    }
     Ok(())
 }
 
