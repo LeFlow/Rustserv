@@ -22,8 +22,10 @@ use rustserv_core::{demarrage, Paths};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 fn main() {
-    let paths = Paths::detect().expect("impossible de déterminer le dossier de Rustserv");
-    paths.ensure_layout().expect("impossible de créer l'arborescence de Rustserv");
+    let paths = Paths::detect().unwrap_or_else(|e| fatal(Fatal::Dossier, &e.to_string()));
+    if let Err(e) = paths.ensure_layout() {
+        fatal(Fatal::Ecriture(paths.root()), &e.to_string());
+    }
     let _log_guard = init_logs(&paths);
     tracing::info!(racine = %paths.root().display(), "démarrage de Rustserv");
     // Une seule instance par dossier : un second lancement (double-clic alors que Rustserv
@@ -49,9 +51,7 @@ fn main() {
         tracing::error!(erreur = %e, "correction des chemins après déplacement impossible");
     }
 
-    // TODO : afficher une boîte de dialogue native si l'état ne peut pas être créé
-    // (ex. catalog.json corrompu) au lieu d'un simple message en console.
-    let state = state::AppState::new(paths.clone()).expect("impossible d'initialiser Rustserv");
+    let state = state::AppState::new(paths.clone()).unwrap_or_else(|e| fatal(Fatal::Initialisation, &format!("{e} ({})", e.params())));
 
     tauri::Builder::default()
         .manage(state)
@@ -180,7 +180,42 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("erreur au lancement de Rustserv");
+        .unwrap_or_else(|e| fatal(Fatal::Fenetre, &e.to_string()));
+}
+
+/// Causes d'un échec au démarrage, avant que l'interface (et ses traductions) existe.
+enum Fatal<'a> {
+    Dossier,
+    Ecriture(&'a std::path::Path),
+    Initialisation,
+    Fenetre,
+}
+
+/// Échec au démarrage : journalisé, puis expliqué dans une boîte de dialogue Windows (sinon
+/// l'application semble ne jamais s'ouvrir). Seul texte destiné à l'utilisateur côté Rust :
+/// l'interface n'est pas disponible ici.
+fn fatal(cause: Fatal, detail: &str) -> ! {
+    let fr = rustserv_core::platform::langue_systeme() == "fr";
+    let message = match (cause, fr) {
+        (Fatal::Dossier, true) => "Rustserv ne trouve pas son propre dossier.".to_string(),
+        (Fatal::Dossier, false) => "Rustserv cannot find its own folder.".to_string(),
+        (Fatal::Ecriture(d), true) => format!(
+            "Rustserv ne peut pas écrire dans son dossier :\n{}\n\nRustserv est portable : placez-le dans un dossier qui vous appartient (par exemple C:\\Rustserv), pas dans « Program Files ».",
+            d.display()
+        ),
+        (Fatal::Ecriture(d), false) => format!(
+            "Rustserv cannot write to its folder:\n{}\n\nRustserv is portable: put it in a folder you own (for example C:\\Rustserv), not in “Program Files”.",
+            d.display()
+        ),
+        (Fatal::Initialisation, true) => "Rustserv n'a pas pu s'initialiser. Consultez logs\\rustserv.log dans son dossier.".to_string(),
+        (Fatal::Initialisation, false) => "Rustserv could not initialise. See logs\\rustserv.log in its folder.".to_string(),
+        (Fatal::Fenetre, true) => "La fenêtre de Rustserv n'a pas pu s'ouvrir. Sous Windows 10, installez le « Microsoft Edge WebView2 Runtime » (gratuit, site de Microsoft), puis relancez Rustserv.".to_string(),
+        (Fatal::Fenetre, false) => "The Rustserv window could not open. On Windows 10, install the “Microsoft Edge WebView2 Runtime” (free, from Microsoft), then start Rustserv again.".to_string(),
+    };
+    tracing::error!(detail, "échec au démarrage");
+    let detail_titre = if fr { "Détail" } else { "Details" };
+    rustserv_core::platform::boite_erreur("Rustserv", &format!("{message}\n\n{detail_titre} : {detail}"));
+    std::process::exit(1)
 }
 
 /// Journaux : fichier `logs/rustserv.log` (rotation quotidienne) + console en dev.

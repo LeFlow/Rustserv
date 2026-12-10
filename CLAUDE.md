@@ -163,6 +163,10 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.js
 
 ## Robustesse
 
+- Échec au démarrage (dossier non inscriptible, initialisation, WebView2 absent) : `main.rs::fatal`
+  → journal + boîte de dialogue Windows (`platform::boite_erreur`), texte fr/en selon la langue de
+  Windows (seul texte utilisateur côté Rust : l'interface n'existe pas encore), code de sortie 1.
+
 - `fichiers::ecrire_atomique` (fichier .tmp + sync + rename) pour rustserv.json, catalog.json et
   le php.ini. Fichier illisible au démarrage → `mettre_de_cote` (`<nom>.illisible-<secondes>`) avant
   repli sur les défauts : le prochain enregistrement n'efface plus les choix par site.
@@ -458,6 +462,5 @@ Tests réels (binaires téléchargés dans `target/pile-test`, ~150 Mo) :
 - Non fait : annulation d'une analyse en cours (délais max : tests 10 min, analyses 15 min)
 
 ### Pistes pour la suite
-- Boîte de dialogue native si l'app ne peut pas démarrer (aujourd'hui : message console)
 - Annulation des analyses ; DNS local + NRPT (sous-domaines sans fichier hosts)
 - Les tests réels partagent `target/pile-test` : les lancer avec `--test-threads=1`, machine peu chargée
