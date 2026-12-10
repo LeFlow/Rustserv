@@ -353,3 +353,18 @@ pub async fn services_restart_all(state: State<'_, AppState>) -> Result<Vec<Grou
     *state.restart_pending.lock().map_err(|e| Error::Interne(e.to_string()))? = false;
     res
 }
+
+// ---------------------------------------------------------------- démarrage avec Windows
+
+/// Inscription de Rustserv au démarrage de Windows (clé Run du compte).
+#[tauri::command]
+pub fn demarrage_windows_get() -> Result<rustserv_core::demarrage::Etat> {
+    let exe = std::env::current_exe().map_err(|e| Error::Interne(e.to_string()))?;
+    Ok(rustserv_core::demarrage::etat(&exe))
+}
+
+#[tauri::command]
+pub fn demarrage_windows_set(actif: bool) -> Result<rustserv_core::demarrage::Etat> {
+    let exe = std::env::current_exe().map_err(|e| Error::Interne(e.to_string()))?;
+    rustserv_core::demarrage::regler(&exe, actif)
+}

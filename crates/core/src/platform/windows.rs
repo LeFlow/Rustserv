@@ -436,7 +436,123 @@ mod tests {
     }
 
     #[test]
+    fn instance_unique_et_demande_d_affichage() {
+        let cle = format!("test-{}", std::process::id());
+        let premiere = instance_unique(&cle).unwrap().expect("première instance");
+        assert!(instance_unique(&cle).unwrap().is_none(), "deuxième lancement refusé");
+        // Le second lancement a déclenché l'événement : la première le voit.
+        assert!(premiere.attendre_demande());
+        drop(premiere);
+        assert!(instance_unique(&cle).unwrap().is_some(), "verrou libéré");
+    }
+
+    #[test]
+    fn cle_run_ecriture_lecture_suppression() {
+        let nom = format!("Rustserv-test-{}", std::process::id());
+        assert_eq!(lancement_auto_lire(&nom), None);
+        lancement_auto_ecrire(&nom, Some(r#""C:\Dossier avec espaces\rustserv.exe" --demarrage-windows"#)).unwrap();
+        assert_eq!(lancement_auto_lire(&nom).as_deref(), Some(r#""C:\Dossier avec espaces\rustserv.exe" --demarrage-windows"#));
+        lancement_auto_ecrire(&nom, None).unwrap();
+        assert_eq!(lancement_auto_lire(&nom), None);
+        lancement_auto_ecrire(&nom, None).unwrap();
+    }
+
+    #[test]
     fn evenement_inexistant() {
         assert!(!signal_named_event("RustservEvenementQuiNExistePas"));
+    }
+}
+
+// ------------------------------------------------------------------ Démarrage avec Windows
+
+/// Clé « Run » du compte (pas d'admin) : programmes lancés à l'ouverture de session.
+const CLE_RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+/// Commande inscrite sous `nom` dans la clé Run du compte, s'il y en a une.
+pub fn lancement_auto_lire(nom: &str) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let (cle, valeur) = (wide(CLE_RUN), wide(nom));
+    unsafe {
+        let mut taille: u32 = 0;
+        if RegGetValueW(HKEY_CURRENT_USER, cle.as_ptr(), valeur.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), &mut taille) != 0 {
+            return None;
+        }
+        let mut tampon = vec![0u16; (taille as usize).div_ceil(2)];
+        if RegGetValueW(HKEY_CURRENT_USER, cle.as_ptr(), valeur.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), tampon.as_mut_ptr().cast(), &mut taille) != 0 {
+            return None;
+        }
+        let fin = tampon.iter().position(|&c| c == 0).unwrap_or(tampon.len());
+        Some(String::from_utf16_lossy(&tampon[..fin]))
+    }
+}
+
+/// Inscrit (`Some`) ou retire (`None`) une commande dans la clé Run du compte.
+pub fn lancement_auto_ecrire(nom: &str, commande: Option<&str>) -> std::io::Result<()> {
+    use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+    let (cle, valeur) = (wide(CLE_RUN), wide(nom));
+    let code = unsafe {
+        match commande {
+            Some(c) => {
+                let donnees = wide(c);
+                RegSetKeyValueW(HKEY_CURRENT_USER, cle.as_ptr(), valeur.as_ptr(), REG_SZ, donnees.as_ptr().cast(), (donnees.len() * 2) as u32)
+            }
+            None => match RegDeleteKeyValueW(HKEY_CURRENT_USER, cle.as_ptr(), valeur.as_ptr()) {
+                ERROR_FILE_NOT_FOUND => 0,
+                c => c,
+            },
+        }
+    };
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::from_raw_os_error(code as i32))
+    }
+}
+
+// ------------------------------------------------------------------ Instance unique
+
+/// Rustserv déjà lancé pour ce dossier : verrou (mutex nommé) + événement « afficher la
+/// fenêtre » que le second lancement déclenche avant de se terminer.
+pub struct InstanceUnique {
+    _verrou: Owned,
+    afficher: Owned,
+}
+
+// Handles Windows : utilisables depuis n'importe quel thread.
+unsafe impl Send for InstanceUnique {}
+
+/// Prend le verrou de l'instance `cle`. `None` : une instance tourne déjà (elle a été
+/// prévenue d'afficher sa fenêtre).
+pub fn instance_unique(cle: &str) -> std::io::Result<Option<InstanceUnique>> {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW};
+    let (nom_verrou, nom_evt) = (format!(r"Local\Rustserv-{cle}"), format!(r"Local\Rustserv-afficher-{cle}"));
+    unsafe {
+        let w = wide(&nom_verrou);
+        let h = CreateMutexW(std::ptr::null(), 0, w.as_ptr());
+        if h.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let verrou = Owned(h);
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            signal_named_event(&nom_evt);
+            return Ok(None);
+        }
+        let w = wide(&nom_evt);
+        let e = CreateEventW(std::ptr::null(), 0, 0, w.as_ptr());
+        if e.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Some(InstanceUnique { _verrou: verrou, afficher: Owned(e) }))
+    }
+}
+
+impl InstanceUnique {
+    /// Bloque jusqu'à ce qu'un second lancement demande d'afficher la fenêtre.
+    pub fn attendre_demande(&self) -> bool {
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+        unsafe { WaitForSingleObject(self.afficher.0, INFINITE) == WAIT_OBJECT_0 }
     }
 }

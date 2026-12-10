@@ -5,7 +5,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { t, tErreur } from "../i18n";
-  import { api, type Settings } from "../lib/api";
+  import { api, type DemarrageWindows, type Settings } from "../lib/api";
 
   let { racine, allerAuxSites }: { racine: string; allerAuxSites: () => void } = $props();
 
@@ -16,6 +16,18 @@
   /** Le domaine vient de changer : proposer d'aller déclarer les nouveaux domaines. */
   let domaineChange = $state(false);
   let enCours = $state(false);
+  /** Inscription au démarrage de Windows : appliquée immédiatement (hors formulaire). */
+  let demarrage = $state<DemarrageWindows | null>(null);
+  let demarrageErreur = $state<string | null>(null);
+
+  async function basculerDemarrage(actif: boolean) {
+    demarrageErreur = null;
+    try {
+      demarrage = await api.demarrageWindowsSet(actif);
+    } catch (e) {
+      demarrageErreur = tErreur(e);
+    }
+  }
 
   onMount(async () => {
     try {
@@ -23,6 +35,7 @@
       reglages = v.settings;
       tlds = v.tlds;
       if (v.warning) avertissement = tErreur(v.warning);
+      demarrage = await api.demarrageWindowsGet();
     } catch (e) {
       message = { ok: false, texte: tErreur(e) };
     }
@@ -96,6 +109,18 @@
       <p class="muted petit">{t(reglages.acces_reseau ? "parametres.acces_reseau_oui" : "parametres.acces_reseau_non")}</p>
     </fieldset>
 
+    <fieldset>
+      <legend>{t("parametres.demarrage")}</legend>
+      {#if demarrage}
+        <label class="case"><input type="checkbox" checked={demarrage.actif} onchange={(e) => basculerDemarrage(e.currentTarget.checked)} /> {t("parametres.demarrage_windows")}</label>
+        <p class="muted petit">{t(demarrage.actif ? "parametres.demarrage_windows_oui" : "parametres.demarrage_windows_non")}</p>
+        {#if demarrage.autre_chemin}<p class="avert petit">{t("parametres.demarrage_autre", { chemin: demarrage.autre_chemin })}</p>{/if}
+        {#if demarrageErreur}<p class="erreur petit">{demarrageErreur}</p>{/if}
+      {/if}
+      <label class="case"><input type="checkbox" bind:checked={reglages.services_au_lancement} /> {t("parametres.services_au_lancement")}</label>
+      <p class="muted petit">{t("parametres.services_au_lancement_aide")}</p>
+    </fieldset>
+
     <div class="pied">
       <button class="primaire" type="submit" disabled={enCours}>{enCours ? t("parametres.application") : t("actions.enregistrer")}</button>
       {#if message}<span class:ok={message.ok} class:erreur={!message.ok}>{message.texte}</span>{/if}
@@ -126,6 +151,7 @@
   .ok { color: var(--ok); }
   .erreur { color: var(--danger); }
   .avertissement { color: var(--accent); }
+  .avert { color: var(--accent); }
   .apropos { max-width: 640px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); text-align: center; }
   .apropos img { width: 320px; max-width: 100%; height: auto; }
   .apropos p { margin: 6px 0; }

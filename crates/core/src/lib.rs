@@ -8,6 +8,7 @@
 
 pub mod catalog;
 pub mod db;
+pub mod demarrage;
 pub mod compat;
 pub mod conversion;
 pub mod creation;

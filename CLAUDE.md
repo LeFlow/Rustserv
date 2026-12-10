@@ -97,6 +97,19 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.js
   Symfony : `symfony/skeleton` + `composer require webapp`, `DATABASE_URL` dans `.env.local`.
 - Durées mesurées : WordPress ~20 s, Laravel ~2,5 min, Symfony ~1,5 min. Test réel : `creation_de_sites_reelle`.
 
+## Démarrage avec Windows et instance unique (`demarrage.rs`)
+
+- **Désactivé par défaut** (choix utilisateur 2026-12-10). Paramètres → « Démarrage » : case appliquée
+  immédiatement (`demarrage_windows_set`) = valeur `Rustserv` de **HKCU\…\CurrentVersion\Run**
+  (pas d'admin) : `"<rustserv.exe>" --demarrage-windows` → fenêtre créée **cachée** (zone de notification).
+- `settings.services_au_lancement` (faux par défaut) : `start_all` au lancement, quel qu'il soit.
+- Dossier déplacé : `corriger_apres_deplacement` réécrit l'inscription seulement si l'exe inscrit
+  **n'existe plus** (jamais si elle vise une autre copie existante, ex. l'exe de dev).
+- Instance unique **par dossier** (`platform::instance_unique`, mutex `Local\Rustserv-<FNV du chemin>`) :
+  un second lancement déclenche l'événement `Local\Rustserv-afficher-<clé>` (la 1re instance
+  réaffiche sa fenêtre) puis se termine. Vérifié dans l'app (fenêtre cachée → réaffichée).
+- ⚠ Activer la case en dev inscrit `target\debug\rustserv.exe` : la décocher après essai.
+
 ## Xdebug prêt à l'emploi (`php/xdebug.rs`)
 
 - Activer Xdebug (bloc en tête du panneau Extensions : PECL s'il manque, sinon interrupteur) pose

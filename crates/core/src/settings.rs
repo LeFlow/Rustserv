@@ -63,6 +63,8 @@ pub struct Settings {
     /// Sites accessibles depuis les autres appareils du réseau (téléphone, tablette…).
     /// Faux par défaut : nginx/Apache n'écoutent que sur 127.0.0.1 et ::1.
     pub acces_reseau: bool,
+    /// Démarrer les services (« Tout démarrer ») dès le lancement de Rustserv. Faux par défaut.
+    pub services_au_lancement: bool,
     /// Domaine des sites (`monsite.test`).
     pub tld: String,
     /// Fuseau horaire PHP par défaut (date.timezone).
@@ -87,6 +89,7 @@ impl Default for Settings {
             versions: Versions::default(),
             php_pool_size: 4,
             acces_reseau: false,
+            services_au_lancement: false,
             tld: "test".into(),
             timezone: "Europe/Paris".into(),
             site_php: BTreeMap::new(),

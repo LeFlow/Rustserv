@@ -18,7 +18,7 @@ mod state;
 mod tray;
 mod verification;
 
-use rustserv_core::Paths;
+use rustserv_core::{demarrage, Paths};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 fn main() {
@@ -26,6 +26,24 @@ fn main() {
     paths.ensure_layout().expect("impossible de créer l'arborescence de Rustserv");
     let _log_guard = init_logs(&paths);
     tracing::info!(racine = %paths.root().display(), "démarrage de Rustserv");
+    // Une seule instance par dossier : un second lancement (double-clic alors que Rustserv
+    // tourne dans la zone de notification) réaffiche la fenêtre existante puis se termine.
+    let instance = match rustserv_core::platform::instance_unique(&demarrage::cle_instance(paths.root())) {
+        Ok(Some(i)) => Some(i),
+        Ok(None) => {
+            tracing::info!("Rustserv est déjà lancé : fenêtre existante réaffichée");
+            return;
+        }
+        Err(e) => {
+            tracing::warn!(erreur = %e, "verrou d'instance unique indisponible");
+            None
+        }
+    };
+    // Lancé par Windows à l'ouverture de session : fenêtre cachée (zone de notification).
+    let discret = std::env::args().any(|a| a == demarrage::ARGUMENT);
+    if let Ok(exe) = std::env::current_exe() {
+        demarrage::corriger_apres_deplacement(&exe);
+    }
     // Dossier déplacé (version portable copiée ailleurs) : chemins des configurations corrigés.
     if let Err(e) = rustserv_core::relocation::relocate(&paths) {
         tracing::error!(erreur = %e, "correction des chemins après déplacement impossible");
@@ -50,6 +68,8 @@ fn main() {
             commands::service_stop,
             commands::service_restart,
             commands::services_start_all,
+            commands::demarrage_windows_get,
+            commands::demarrage_windows_set,
             commands::services_stop_all,
             commands::service_log,
             commands::settings_get,
@@ -122,11 +142,34 @@ fn main() {
                 .inner_size(largeur, hauteur)
                 .min_inner_size(900.0, 600.0)
                 .center()
+                .visible(!discret)
                 .data_directory(paths.tmp().join("webview"))
                 .build()?;
             tray::create(app.handle())?;
             forward_service_events(app.handle());
             verification::au_demarrage(app.handle());
+            if let Some(instance) = instance {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    while instance.attendre_demande() {
+                        show_main(&handle);
+                    }
+                });
+            }
+            if app.state::<state::AppState>().settings().services_au_lancement {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = handle.state::<state::AppState>();
+                    let r = match state.installer.installed() {
+                        Ok(installed) => state.orchestrator.start_all(&state.settings(), &installed).await,
+                        Err(e) => Err(e),
+                    };
+                    match r {
+                        Ok(()) => tracing::info!("services démarrés au lancement"),
+                        Err(e) => tracing::warn!(erreur = %e, "démarrage des services au lancement"),
+                    }
+                });
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

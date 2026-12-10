@@ -105,6 +105,8 @@ export interface Settings {
   php_pool_size: number;
   /** Sites accessibles depuis les autres appareils du réseau (sinon : ce PC uniquement). */
   acces_reseau: boolean;
+  /** « Tout démarrer » au lancement de Rustserv. */
+  services_au_lancement: boolean;
   tld: string;
   timezone: string;
 }
@@ -146,6 +148,15 @@ export interface PhpView {
 export interface MigrationReport {
   ini_repris: boolean;
   dll_copiees: string[];
+}
+
+// ------------------------------------------------------------ démarrage avec Windows
+
+export interface DemarrageWindows {
+  actif: boolean;
+  /** Inscrit avec un autre exécutable (autre copie de Rustserv). */
+  autre_chemin: string | null;
+  exe: string;
 }
 
 // ------------------------------------------------------------ Xdebug
@@ -491,6 +502,8 @@ export const api = {
   phpCheckUpdates: () => invoke<string[]>("php_check_updates"),
   phpUpgrade: (branch: string, keepOld: boolean) => invoke<MigrationReport>("php_upgrade", { branch, keepOld }),
   sitesList: () => invoke<SiteView[]>("sites_list"),
+  demarrageWindowsGet: () => invoke<DemarrageWindows>("demarrage_windows_get"),
+  demarrageWindowsSet: (actif: boolean) => invoke<DemarrageWindows>("demarrage_windows_set", { actif }),
   xdebugGet: (version: string) => invoke<ReglagesXdebug>("php_xdebug_get", { version }),
   xdebugDemarrage: (version: string, demarrage: DemarrageXdebug) => invoke<void>("php_xdebug_demarrage", { version, demarrage }),
   siteVscodeDebug: (site: string) => invoke<ConfigVscode>("site_vscode_debug", { site }),
