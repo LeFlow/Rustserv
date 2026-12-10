@@ -1545,3 +1545,119 @@ CREATE TRIGGER t_maj BEFORE UPDATE ON users FOR EACH ROW SET NEW.name = NEW.name
     assert_eq!(e.code(), "base.cible_non_vide");
     orch.supervisor().stop_all().await;
 }
+
+/// Sauvegarde puis restauration de la base d'un site avec MariaDB, MySQL et PostgreSQL
+/// (`target/pile-bases`, comme `mysql_et_postgresql_reels`) : données modifiées puis
+/// remises, sauvegarde automatique avant restauration, MariaDB → MySQL accepté,
+/// PostgreSQL → MariaDB refusé.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn sauvegarde_et_restauration_reelles() {
+    use rustserv_core::db::Moteur;
+    use rustserv_core::orchestrator::{Group, Orchestrator};
+    use rustserv_core::sauvegarde::{self, Genre, Instance};
+    let paths = Paths::new(racine().with_file_name("pile-bases"));
+    paths.ensure_layout().unwrap();
+    let cat = Catalog::embedded().unwrap();
+    let inst = Installer::new(paths.clone()).unwrap();
+    installe(&inst, &cat, "mariadb", Some("12.3")).await;
+    installe(&inst, &cat, "mysql", Some("8.4")).await;
+    installe(&inst, &cat, "postgresql", Some("17")).await;
+    let installed = inst.installed().unwrap();
+    let mut settings = Settings::default();
+    settings.ports.mariadb = libre();
+    settings.ports.mysql = libre();
+    settings.ports.postgresql = libre();
+    let orch = Orchestrator::new(paths.clone(), Supervisor::new().unwrap());
+    for g in [Group::Mariadb, Group::Mysql, Group::Postgresql] {
+        orch.start(g, &settings, &installed).await.unwrap_or_else(|e| panic!("{g:?} : {e}"));
+    }
+    let st = Stack::new(&paths, &settings, &installed);
+    let instance = |id: &str, port: u16| {
+        let pkg = installed.iter().find(|p| p.package == id).unwrap();
+        let moteur = Stack::moteur_de(pkg);
+        Instance { moteur, branche: moteur.branche(&pkg.version), port, bin: pkg.path.join("bin"), client: st.db_client(pkg).unwrap() }
+    };
+    let instances = [instance("mariadb", settings.ports.mariadb), instance("mysql", settings.ports.mysql), instance("postgresql", settings.ports.postgresql)];
+    // Requête dans une base (« » = base système).
+    let sql = |i: &Instance, base: &str, q: &str| -> String {
+        let o = if i.moteur == Moteur::Postgresql {
+            let b = if base.is_empty() { "postgres" } else { base };
+            // psql -c reçoit la requête dans l'encodage ANSI de Windows : envoyée en UTF-8 sur stdin.
+            use std::io::Write;
+            let mut c = std::process::Command::new(&i.client)
+                .args(["-h", "127.0.0.1", "-p", &i.port.to_string(), "-U", "postgres", "-d", b, "-tA", "-v", "ON_ERROR_STOP=1"])
+                .env("PGCLIENTENCODING", "UTF8")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            c.stdin.take().unwrap().write_all(format!("{q};\n").as_bytes()).unwrap();
+            c.wait_with_output()
+        } else {
+            let mut a = vec!["--host=127.0.0.1".to_string(), format!("--port={}", i.port), "--user=root".into(), "--default-character-set=utf8mb4".into(), "-N".into(), "-B".into()];
+            if !base.is_empty() {
+                a.push(base.into());
+            }
+            a.extend(["-e".to_string(), q.into()]);
+            std::process::Command::new(&i.client).args(a).output()
+        }
+        .unwrap();
+        assert!(o.status.success(), "{q} : {}", String::from_utf8_lossy(&o.stderr));
+        // Le client MySQL Windows termine ses lignes par \r\r\n.
+        String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim_end_matches('\r')).collect::<Vec<_>>().join("\n").trim().to_string()
+    };
+
+    for i in &instances {
+        let site = format!("sauve-{:?}", i.moteur).to_lowercase();
+        let base = site.replace('-', "_");
+        let dossier = paths.www().join(&site);
+        let _ = std::fs::remove_dir_all(&dossier);
+        let _ = std::fs::remove_dir_all(sauvegarde::dossier(&paths, &site));
+        std::fs::create_dir_all(&dossier).unwrap();
+        std::fs::write(dossier.join(".env"), format!("DB_CONNECTION=mysql\nDB_DATABASE={base}\n")).unwrap();
+        assert_eq!(rustserv_core::migration::run::base_du_site(&dossier).as_deref(), Some(base.as_str()));
+        rustserv_core::migration::run::supprimer_base(&i.client, i.moteur, i.port, &base).await.unwrap();
+        rustserv_core::migration::run::creer_base(&i.client, i.moteur, i.port, &base).await.unwrap();
+        sql(i, &base, "CREATE TABLE articles (id INT PRIMARY KEY, titre VARCHAR(100))");
+        sql(i, &base, "INSERT INTO articles VALUES (1, 'Été à Noël'), (2, 'Deuxième')");
+
+        let s = sauvegarde::sauvegarder(&paths, &site, &base, i, Genre::Manuelle).await.unwrap_or_else(|e| panic!("{:?} : {e}\n{}", i.moteur, e.params()));
+        println!("{:?} {} : {} ({} octets)", i.moteur, i.branche, s.fichier, s.taille);
+        assert!(s.taille > 100 && s.chemin.is_file());
+
+        // Données modifiées puis restaurées.
+        sql(i, &base, "DELETE FROM articles WHERE id = 1");
+        sql(i, &base, "INSERT INTO articles VALUES (3, 'Après la sauvegarde')");
+        let avant = sauvegarde::restaurer(&paths, &site, &s.fichier, &base, i).await.unwrap_or_else(|e| panic!("{:?} : {e}\n{}", i.moteur, e.params()));
+        let avant = avant.expect("sauvegarde automatique de l'état précédent");
+        assert_eq!(avant.genre, Genre::Auto);
+        assert_eq!(sql(i, &base, "SELECT titre FROM articles ORDER BY id"), "Été à Noël\nDeuxième", "{:?}", i.moteur);
+        // L'état d'avant la restauration est lui-même restaurable.
+        sauvegarde::restaurer(&paths, &site, &avant.fichier, &base, i).await.unwrap();
+        assert_eq!(sql(i, &base, "SELECT titre FROM articles ORDER BY id"), "Deuxième\nAprès la sauvegarde");
+        assert_eq!(sauvegarde::lister(&paths, &site).len(), 3, "manuelle + 2 automatiques");
+    }
+
+    // MariaDB → MySQL : accepté (ligne « sandbox » de MariaDB retirée, collations converties).
+    // Sauvegarde MariaDB copiée dans le dossier du site MySQL.
+    let (mariadb, mysql) = (&instances[0], &instances[1]);
+    let manuelle = |site: &str| sauvegarde::lister(&paths, site).into_iter().find(|s| s.genre == Genre::Manuelle).unwrap();
+    let s = manuelle("sauve-mariadb");
+    std::fs::copy(&s.chemin, sauvegarde::dossier(&paths, "sauve-mysql").join(&s.fichier)).unwrap();
+    sauvegarde::restaurer(&paths, "sauve-mysql", &s.fichier, "sauve_mysql", mysql).await.unwrap_or_else(|e| panic!("MariaDB → MySQL : {e}
+{}", e.params()));
+    assert_eq!(sql(mysql, "sauve_mysql", "SELECT titre FROM articles ORDER BY id"), "Été à Noël
+Deuxième");
+
+    // PostgreSQL → MariaDB : refusé, rien n'est touché.
+    let s = manuelle("sauve-postgresql");
+    std::fs::copy(&s.chemin, sauvegarde::dossier(&paths, "sauve-mariadb").join(&s.fichier)).unwrap();
+    let e = sauvegarde::restaurer(&paths, "sauve-mariadb", &s.fichier, "sauve_mariadb", mariadb).await.unwrap_err();
+    assert_eq!(e.code(), "sauvegarde.moteur");
+    assert_eq!(sql(mariadb, "sauve_mariadb", "SELECT COUNT(*) FROM articles"), "2");
+    for g in [Group::Mariadb, Group::Mysql, Group::Postgresql] {
+        orch.stop(g).await.unwrap();
+    }
+}

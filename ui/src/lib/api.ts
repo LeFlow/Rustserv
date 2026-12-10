@@ -148,6 +148,29 @@ export interface MigrationReport {
   dll_copiees: string[];
 }
 
+// ------------------------------------------------------------ sauvegardes de bases
+
+export interface Sauvegarde {
+  fichier: string;
+  chemin: string;
+  /** Secondes depuis 1970 (UTC). */
+  date: number;
+  moteur: Moteur;
+  branche: string;
+  genre: "manuelle" | "auto";
+  base: string;
+  taille: number;
+}
+
+export interface SauvegardesSite {
+  /** Base lue dans la configuration du site (null : rien à sauvegarder). */
+  base: string | null;
+  /** « MariaDB 12.3 ». */
+  instance: string | null;
+  dossier: string;
+  sauvegardes: Sauvegarde[];
+}
+
 // ------------------------------------------------------------ création de site
 
 export type ModeleSite = "wordpress" | "laravel" | "symfony" | "vide";
@@ -450,6 +473,11 @@ export const api = {
   phpCheckUpdates: () => invoke<string[]>("php_check_updates"),
   phpUpgrade: (branch: string, keepOld: boolean) => invoke<MigrationReport>("php_upgrade", { branch, keepOld }),
   sitesList: () => invoke<SiteView[]>("sites_list"),
+  siteBackups: (site: string) => invoke<SauvegardesSite>("site_backups", { site }),
+  siteBackup: (site: string) => invoke<Sauvegarde>("site_backup", { site }),
+  /** Renvoie la sauvegarde automatique de l'état précédent (null si la base n'existait pas). */
+  siteRestore: (site: string, fichier: string) => invoke<Sauvegarde | null>("site_restore", { site, fichier }),
+  siteBackupDelete: (site: string, fichier: string) => invoke<void>("site_backup_delete", { site, fichier }),
   /** `php` : branche (null = défaut) ; `base` : choix « mariadb:11.4 » (null = défaut). */
   siteCreate: (demande: DemandeCreation, php: string | null, base: string | null) =>
     invoke<ResultatCreation>("site_create", { demande, php, base }),

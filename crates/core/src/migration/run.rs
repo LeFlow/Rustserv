@@ -664,12 +664,45 @@ pub async fn adapter_site(
     Ok((ancienne, nouvelle))
 }
 
-/// Base de données utilisée par un site (wp-config.php ou .env).
+/// Base de données utilisée par un site : wp-config.php (`DB_NAME`), .env Laravel
+/// (`DB_DATABASE`, sauf SQLite qui n'a pas de serveur), ou `DATABASE_URL` de Symfony
+/// (`.env.local` prioritaire sur `.env`, comme dans Symfony).
 pub fn base_du_site(dossier: &Path) -> Option<String> {
+    use super::detect::env_value;
     if let Ok(t) = std::fs::read_to_string(dossier.join("wp-config.php")) {
         return wp_define(&t, "DB_NAME");
     }
-    std::fs::read_to_string(dossier.join(".env")).ok().and_then(|t| super::detect::env_value(&t, "DB_DATABASE"))
+    let envs: Vec<String> = [".env.local", ".env"].iter().filter_map(|f| std::fs::read_to_string(dossier.join(f)).ok()).collect();
+    for t in &envs {
+        if env_value(t, "DB_CONNECTION").as_deref() == Some("sqlite") {
+            return None;
+        }
+        if let Some(b) = env_value(t, "DB_DATABASE").filter(|b| !b.is_empty()) {
+            return Some(b);
+        }
+    }
+    envs.iter().find_map(|t| env_value(t, "DATABASE_URL")).and_then(|u| base_de_url(&u))
+}
+
+/// `DATABASE_URL` (Doctrine) pointée vers une instance locale de Rustserv : schéma et
+/// utilisateur du moteur, 127.0.0.1:port, même base. `serverVersion` est retiré (Doctrine
+/// le détecte en se connectant) ; `charset` adapté. SQLite : inchangée (None).
+pub fn adapter_database_url(url: &str, moteur: Moteur, port: u16) -> Option<String> {
+    let base = base_de_url(url)?;
+    Some(match moteur {
+        Moteur::Postgresql => format!("postgresql://postgres:@127.0.0.1:{port}/{base}?charset=utf8"),
+        _ => format!("mysql://root:@127.0.0.1:{port}/{base}?charset=utf8mb4"),
+    })
+}
+
+/// `mysql://root:@127.0.0.1:3306/blog?serverVersion=…` → `blog` (SQLite : aucune).
+pub fn base_de_url(url: &str) -> Option<String> {
+    if url.starts_with("sqlite") {
+        return None;
+    }
+    let apres_hote = url.split_once("://")?.1.split_once('/')?.1;
+    let nom = apres_hote.split(['?', '#']).next()?.trim();
+    (!nom.is_empty()).then(|| nom.to_string())
 }
 
 /// Fait pointer la configuration d'un site (wp-config.php / .env) vers le port donné.
@@ -697,6 +730,16 @@ pub fn configurer_base(dossier: &Path, moteur: Moteur, port: u16) -> Result<()> 
             }
             std::fs::write(&env, t).map_err(|e| Error::fichier(&env, e))?;
         }
+    }
+    // Symfony : DATABASE_URL (dans .env.local s'il y est défini, sinon .env).
+    for f in [".env.local", ".env"] {
+        let fichier = dossier.join(f);
+        let Ok(t) = std::fs::read_to_string(&fichier) else { continue };
+        let Some(url) = super::detect::env_value(&t, "DATABASE_URL") else { continue };
+        if let Some(nouvelle) = adapter_database_url(&url, moteur, port) {
+            std::fs::write(&fichier, set_env(&t, "DATABASE_URL", &format!("\"{nouvelle}\""))).map_err(|e| Error::fichier(&fichier, e))?;
+        }
+        break;
     }
     if !moteur.famille_mysql() {
         return Ok(());
@@ -743,6 +786,18 @@ pub async fn creer_base(client: &Path, moteur: Moteur, port: u16, base: &str) ->
         return Err(echec(format!("création de la base « {base} » : {}", err.trim())));
     }
     Ok(())
+}
+
+/// Exporte une base MariaDB / MySQL (instance qui tourne) dans un fichier SQL.
+pub(crate) async fn exporter_base(bin: &Path, mariadb: bool, port: u16, base: &str, fichier: &Path) -> Result<()> {
+    let serveur = DbServer { label: String::new(), bin: bin.to_path_buf(), data: PathBuf::new(), mariadb, bases: vec![] };
+    exporter(&serveur, port, base, fichier).await
+}
+
+/// Remplace une base MariaDB / MySQL par le contenu d'un fichier SQL (base vidée puis
+/// recréée ; collations MySQL 8 converties si l'instance ne les connaît pas).
+pub(crate) async fn importer_base(client: &Path, port: u16, base: &str, fichier: &Path) -> Result<()> {
+    Cible { client: client.to_path_buf(), port }.importer(base, fichier).await
 }
 
 /// Supprime une base (annulation d'une création de site ratée).
@@ -946,6 +1001,28 @@ mod tests {
         configurer_base(t.path(), Moteur::Mysql, 3307).unwrap();
         let e = std::fs::read_to_string(&env).unwrap();
         assert!(e.contains("DB_CONNECTION=mysql") && e.contains("DB_PORT=3307") && e.contains("DB_USERNAME=root"), "{e}");
+    }
+
+    #[test]
+    fn base_du_site_selon_le_framework() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        assert_eq!(base_du_site(d), None);
+        std::fs::write(d.join(".env"), "DB_CONNECTION=sqlite\nDB_DATABASE=/x/database.sqlite\n").unwrap();
+        assert_eq!(base_du_site(d), None, "SQLite : pas de base serveur");
+        std::fs::write(d.join(".env"), "DB_CONNECTION=mysql\nDB_DATABASE=boutique\n").unwrap();
+        assert_eq!(base_du_site(d).as_deref(), Some("boutique"));
+        std::fs::write(d.join(".env"), "DATABASE_URL=\"postgresql://app:!ChangeMe!@127.0.0.1:5432/app?serverVersion=16\"\n").unwrap();
+        std::fs::write(d.join(".env.local"), "DATABASE_URL=\"mysql://root:@127.0.0.1:3306/cree_symfony?serverVersion=12.3.4-MariaDB\"\n").unwrap();
+        assert_eq!(base_du_site(d).as_deref(), Some("cree_symfony"), ".env.local prioritaire");
+        assert_eq!(base_de_url("sqlite:///%kernel.project_dir%/var/data.db"), None);
+        // Migration vers PostgreSQL : DATABASE_URL de .env.local réécrite, .env intact.
+        configurer_base(d, Moteur::Postgresql, 51700).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join(".env.local")).unwrap(), "DATABASE_URL=\"postgresql://postgres:@127.0.0.1:51700/cree_symfony?charset=utf8\"\n");
+        assert!(std::fs::read_to_string(d.join(".env")).unwrap().contains("app:!ChangeMe!"));
+        assert_eq!(adapter_database_url("sqlite:///x.db", Moteur::Mysql, 3307), None);
+        std::fs::write(d.join("wp-config.php"), "<?php define( 'DB_NAME', 'blog' );").unwrap();
+        assert_eq!(base_du_site(d).as_deref(), Some("blog"));
     }
 
     #[test]

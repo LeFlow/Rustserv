@@ -4,8 +4,10 @@
 use crate::state::AppState;
 use rustserv_core::db::{ChoixBase, Moteur};
 use rustserv_core::migration::run;
+use rustserv_core::catalog::InstalledPackage;
+use rustserv_core::sauvegarde::{self, Genre, Instance, Sauvegarde};
 use rustserv_core::services::Stack;
-use rustserv_core::{Error, Result};
+use rustserv_core::{Error, Result, Settings};
 use serde::Serialize;
 use tauri::State;
 
@@ -91,6 +93,13 @@ pub async fn site_set_base(state: State<'_, AppState>, site: String, choix: Opti
     };
     let (ms, md) = (Stack::moteur_de(&src), Stack::moteur_de(&dst));
     let dossier = state.paths.www().join(&site);
+    // Copie de sécurité avant de toucher à la configuration du site (l'ancienne base est de
+    // toute façon conservée) ; un échec n'empêche pas la migration.
+    if dossier.is_dir() && run::base_du_site(&dossier).is_some() {
+        if let Err(e) = sauvegarde_auto(&state, &ancien, &installed, &site, &src).await {
+            tracing::warn!(site, erreur = %e, "sauvegarde avant migration impossible");
+        }
+    }
     let mut base = None;
     let mut copiee = false;
     let mut rapport = None;
@@ -142,4 +151,84 @@ pub async fn site_set_base(state: State<'_, AppState>, site: String, choix: Opti
         copiee,
         rapport,
     })
+}
+
+// ---------------------------------------------------------------- sauvegardes
+
+/// Instance d'un site, démarrée si besoin.
+async fn instance(state: &AppState, settings: &Settings, installed: &[InstalledPackage], pkg: &InstalledPackage) -> Result<Instance> {
+    let port = state.orchestrator.ensure_db(settings, installed, pkg).await?;
+    let moteur = Stack::moteur_de(pkg);
+    Ok(Instance {
+        moteur,
+        branche: moteur.branche(&pkg.version),
+        port,
+        bin: pkg.path.join("bin"),
+        client: Stack::new(&state.paths, settings, installed).db_client(pkg)?,
+    })
+}
+
+fn base_requise(state: &AppState, site: &str) -> Result<String> {
+    run::base_du_site(&state.paths.www().join(site)).ok_or_else(|| Error::SauvegardeAucuneBase { site: site.to_string() })
+}
+
+async fn sauvegarde_auto(state: &AppState, settings: &Settings, installed: &[InstalledPackage], site: &str, pkg: &InstalledPackage) -> Result<Sauvegarde> {
+    let base = base_requise(state, site)?;
+    let inst = instance(state, settings, installed, pkg).await?;
+    sauvegarde::sauvegarder(&state.paths, site, &base, &inst, Genre::Auto).await
+}
+
+#[derive(Serialize)]
+pub struct SauvegardesSite {
+    /// Base lue dans la configuration du site (None : rien à sauvegarder).
+    base: Option<String>,
+    /// « MariaDB 12.3 » : instance actuelle du site.
+    instance: Option<String>,
+    dossier: String,
+    sauvegardes: Vec<Sauvegarde>,
+}
+
+/// Sauvegardes d'un site (sans démarrer la base).
+#[tauri::command]
+pub fn site_backups(state: State<'_, AppState>, site: String) -> Result<SauvegardesSite> {
+    let settings = state.settings();
+    let installed = state.installer.installed()?;
+    let instance = Stack::new(&state.paths, &settings, &installed).site_db(&site).ok().map(|p| {
+        let m = Stack::moteur_de(p);
+        format!("{} {}", m.nom(), m.branche(&p.version))
+    });
+    Ok(SauvegardesSite {
+        base: run::base_du_site(&state.paths.www().join(&site)),
+        instance,
+        dossier: sauvegarde::dossier(&state.paths, &site).display().to_string(),
+        sauvegardes: sauvegarde::lister(&state.paths, &site),
+    })
+}
+
+/// Sauvegarde manuelle de la base du site (instance démarrée si besoin).
+#[tauri::command]
+pub async fn site_backup(state: State<'_, AppState>, site: String) -> Result<Sauvegarde> {
+    let settings = state.settings();
+    let installed = state.installer.installed()?;
+    let base = base_requise(&state, &site)?;
+    let pkg = Stack::new(&state.paths, &settings, &installed).site_db(&site)?.clone();
+    let inst = instance(&state, &settings, &installed, &pkg).await?;
+    sauvegarde::sauvegarder(&state.paths, &site, &base, &inst, Genre::Manuelle).await
+}
+
+/// Restaure une sauvegarde dans la base actuelle du site ; renvoie la sauvegarde
+/// automatique de l'état précédent (None si la base n'existait pas).
+#[tauri::command]
+pub async fn site_restore(state: State<'_, AppState>, site: String, fichier: String) -> Result<Option<Sauvegarde>> {
+    let settings = state.settings();
+    let installed = state.installer.installed()?;
+    let base = base_requise(&state, &site)?;
+    let pkg = Stack::new(&state.paths, &settings, &installed).site_db(&site)?.clone();
+    let inst = instance(&state, &settings, &installed, &pkg).await?;
+    sauvegarde::restaurer(&state.paths, &site, &fichier, &base, &inst).await
+}
+
+#[tauri::command]
+pub fn site_backup_delete(state: State<'_, AppState>, site: String, fichier: String) -> Result<()> {
+    sauvegarde::supprimer(&state.paths, &site, &fichier)
 }

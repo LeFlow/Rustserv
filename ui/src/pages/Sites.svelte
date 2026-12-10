@@ -13,6 +13,7 @@
   import { nouveauTerminal } from "../lib/terminaux.svelte";
   import Import from "./Import.svelte";
   import NouveauSite from "./NouveauSite.svelte";
+  import Sauvegardes from "./Sauvegardes.svelte";
 
   let { allerAuTerminal }: { allerAuTerminal: () => void } = $props();
 
@@ -27,6 +28,8 @@
   let occupe = $state<Record<string, boolean>>({});
   let importOuvert = $state(false);
   let creationOuverte = $state(false);
+  /** Site dont les sauvegardes de base sont affichées. */
+  let sauvegardesDe = $state<string | null>(null);
   let bases = $state<BaseVersion[]>([]);
   /** Base par défaut des sites sans choix (MariaDB par défaut, sinon MySQL, sinon PostgreSQL). */
   const baseDefaut = $derived((["mariadb", "mysql", "postgresql"] as const).map((m) => bases.find((b) => b.moteur === m && b.defaut)).find((b) => b));
@@ -364,6 +367,10 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
   </div>
 {/if}
 
+{#if sauvegardesDe}
+  <Sauvegardes site={sauvegardesDe} fermer={() => (sauvegardesDe = null)} />
+{/if}
+
 {#if config}
   {@const cfg = config}
   <!-- Configuration nginx / Apache personnalisée du site, validée par le serveur avant application. -->
@@ -474,6 +481,7 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
                   <hr />
                   <button onclick={() => { menuOuvert = null; api.openPath(s.dir).catch((e) => (erreur = tErreur(e))); }}>📁 {t("sites.ouvrir_dossier")}</button>
                   <button onclick={() => ouvrirConfig(s.name)}>⚙ {t("sites.config_menu")}</button>
+                  <button onclick={() => { menuOuvert = null; sauvegardesDe = s.name; }}>💾 {t("sauvegardes.menu")}</button>
                 </div>
               {/if}
             </div>

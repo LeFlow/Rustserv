@@ -214,6 +214,29 @@
     "php_change": "{site} utilise maintenant PHP {version}.",
     "php_echecs": "Extensions non activées : {liste}"
   },
+  "sauvegardes": {
+    "menu": "Sauvegardes de la base",
+    "titre": "Sauvegardes de la base — {site}",
+    "aide": "Base « {base} » ({instance}). Chaque sauvegarde est un fichier SQL daté, gardé dans le dossier Rustserv\\sauvegardes.",
+    "sauvegarder": "Sauvegarder maintenant",
+    "en_cours": "Sauvegarde en cours…",
+    "ouvrir_dossier": "Ouvrir le dossier",
+    "faite": "Sauvegarde enregistrée ({taille}).",
+    "aucune": "Aucune sauvegarde pour l'instant.",
+    "date": "Date",
+    "origine": "Faite avec",
+    "base": "Base",
+    "taille": "Taille",
+    "auto": "automatique",
+    "auto_aide": "Les sauvegardes automatiques (avant une restauration ou une migration de base) : les {max} plus récentes sont gardées. Les vôtres ne sont jamais supprimées automatiquement.",
+    "restaurer": "Restaurer",
+    "confirmer": "Remplacer le contenu actuel de la base « {base} » par la sauvegarde du {date} ?",
+    "confirmer_aide": "L'état actuel est d'abord sauvegardé automatiquement : vous pourrez revenir en arrière.",
+    "restauration_en_cours": "Restauration en cours…",
+    "restauree": "Sauvegarde du {date} restaurée.",
+    "restauree_avec_copie": "Sauvegarde du {date} restaurée. L'état précédent a été sauvegardé (ligne « automatique »).",
+    "supprimer": "Supprimer cette sauvegarde"
+  },
   "creation": {
     "ouvrir": "Nouveau site",
     "titre": "Nouveau site",
@@ -410,6 +433,11 @@
       "wordpress_postgresql": "« {site} » est un site WordPress : WordPress ne fonctionne qu'avec MariaDB ou MySQL, pas avec PostgreSQL.",
       "cible_non_vide": "La base « {base} » existe déjà dans {moteur} et contient des tables : supprimez-la (Adminer) ou renommez-la avant de migrer le site. Rien n'a été modifié.",
       "conversion": "La conversion de la base a échoué. La base d'origine n'a pas été modifiée.\n{detail}"
+    },
+    "sauvegarde": {
+      "aucune_base": "Aucune base de données n'a été trouvée pour « {site} » : Rustserv la lit dans wp-config.php (WordPress), .env (Laravel) ou DATABASE_URL (Symfony).",
+      "moteur": "La sauvegarde {fichier} vient de {source}, mais le site utilise maintenant {cible} : elle ne peut pas être restaurée directement. Rien n'a été modifié.",
+      "echec": "La sauvegarde ou la restauration a échoué.\n{detail}"
     },
     "site": {
       "nom_invalide": "« {nom} » ne peut pas servir de nom de site : utilisez des lettres minuscules sans accent, des chiffres et des tirets (ex. mon-site).",

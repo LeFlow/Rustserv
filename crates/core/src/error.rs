@@ -123,6 +123,18 @@ pub enum Error {
     #[error("création du site impossible : {detail}")]
     CreationSite { detail: String },
 
+    /// Aucune base de données détectée pour ce site (pas de wp-config.php, .env…).
+    #[error("aucune base détectée pour {site}")]
+    SauvegardeAucuneBase { site: String },
+
+    /// Sauvegarde d'un autre moteur (PostgreSQL vers MariaDB…) : restauration impossible.
+    #[error("sauvegarde {fichier} faite avec {source_moteur}, le site utilise {cible}")]
+    SauvegardeMoteur { fichier: String, source_moteur: String, cible: String },
+
+    /// Échec de sauvegarde ou de restauration.
+    #[error("sauvegarde / restauration : {detail}")]
+    Sauvegarde { detail: String },
+
     /// La base cible d'une conversion contient déjà des tables.
     #[error("la base {base} existe déjà dans {moteur} et n'est pas vide")]
     BaseCibleNonVide { base: String, moteur: String },
@@ -219,6 +231,9 @@ impl Error {
             Error::WordpressPostgresql { .. } => "base.wordpress_postgresql",
             Error::BaseCibleNonVide { .. } => "base.cible_non_vide",
             Error::SiteNomInvalide { .. } => "site.nom_invalide",
+            Error::SauvegardeAucuneBase { .. } => "sauvegarde.aucune_base",
+            Error::SauvegardeMoteur { .. } => "sauvegarde.moteur",
+            Error::Sauvegarde { .. } => "sauvegarde.echec",
             Error::SiteExiste { .. } => "site.existe",
             Error::CreationSite { .. } => "site.creation",
             Error::ConversionBase { .. } => "base.conversion",
@@ -286,6 +301,9 @@ impl Error {
             Error::WordpressPostgresql { site } => json!({ "site": site }),
             Error::BaseCibleNonVide { base, moteur } => json!({ "base": base, "moteur": moteur }),
             Error::SiteNomInvalide { nom } => json!({ "nom": nom }),
+            Error::SauvegardeAucuneBase { site } => json!({ "site": site }),
+            Error::SauvegardeMoteur { fichier, source_moteur, cible } => json!({ "fichier": fichier, "source": source_moteur, "cible": cible }),
+            Error::Sauvegarde { detail } => json!({ "detail": detail }),
             Error::SiteExiste { site } => json!({ "site": site }),
             Error::CreationSite { detail } => json!({ "detail": detail }),
             Error::ConversionBase { detail } => json!({ "detail": detail }),
@@ -381,6 +399,9 @@ mod tests {
             Error::WordpressPostgresql { site: s() },
             Error::BaseCibleNonVide { base: s(), moteur: s() },
             Error::SiteNomInvalide { nom: s() },
+            Error::SauvegardeAucuneBase { site: s() },
+            Error::SauvegardeMoteur { fichier: s(), source_moteur: s(), cible: s() },
+            Error::Sauvegarde { detail: s() },
             Error::SiteExiste { site: s() },
             Error::CreationSite { detail: s() },
             Error::ConversionBase { detail: s() },

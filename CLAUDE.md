@@ -26,7 +26,7 @@ ui/            interface Svelte 5 ; ui/src/lib/api.ts = seul point d'appel au ba
 catalog/       catalog.json de référence (copié dans la racine portable)
 ```
 
-Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ catalog.json`.
+Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.json`.
 - `bin/<paquet>/<paquet>-<version>/` : binaires **non modifiés** (remplaçables), + marqueur
   `.rustserv-install.json`. Ex. `bin/php/php-8.3.37`, `bin/nginx/nginx-1.30.7`.
 - `tmp/downloads` (archives en cours, `.part`), `tmp/extract` (nettoyé automatiquement).
@@ -96,6 +96,26 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ catalog.json`.
   (`mariadb` si `config/database.php` connaît ce pilote, sinon `mysql` ; `pgsql`), `artisan migrate`.
   Symfony : `symfony/skeleton` + `composer require webapp`, `DATABASE_URL` dans `.env.local`.
 - Durées mesurées : WordPress ~20 s, Laravel ~2,5 min, Symfony ~1,5 min. Test réel : `creation_de_sites_reelle`.
+
+## Sauvegarde / restauration de bases (`sauvegarde.rs`)
+
+- Page Sites → menu « Ouvrir » → « Sauvegardes de la base » (`Sauvegardes.svelte`) ; commandes
+  `site_backups` / `site_backup` / `site_restore` / `site_backup_delete` (`mariadb_commands.rs`).
+- Fichiers SQL dans `<racine>/sauvegardes/<site>/`, nom = métadonnées :
+  `<AAAAMMJJTHHMMSSZ>_<moteur>-<branche>_<manuelle|auto>_<base>.sql` (pas d'index). Écrit en `.part`
+  puis renommé. Nom de site validé (`site_valide`) : jamais de sortie du dossier.
+- Base du site = `migration::run::base_du_site` : wp-config.php `DB_NAME`, `.env` `DB_DATABASE`
+  (SQLite → aucune), sinon `DATABASE_URL` (Symfony, `.env.local` prioritaire). `configurer_base`
+  réécrit aussi `DATABASE_URL` lors d'une migration de moteur.
+- MariaDB/MySQL : `mariadb-dump`/`mysqldump` (même fonction que l'import) ; restauration = base
+  recréée + import (collations converties si besoin ; ligne `/*M!999999\- enable the sandbox mode */`
+  de MariaDB retirée avant un import dans **MySQL**). PostgreSQL : `pg_dump --no-owner --no-acl`,
+  restauration `DROP DATABASE … WITH (FORCE)` + `psql -v ON_ERROR_STOP=1 -f`.
+- Restaurer = sauvegarde **auto** de l'état actuel d'abord ; échec ⇒ cet état est réimporté.
+  MariaDB ↔ MySQL accepté ; PostgreSQL ↔ famille MySQL refusé (`sauvegarde.moteur`).
+- Sauvegarde auto aussi avant `site_set_base` (non bloquante). Auto : 10 gardées par site ; manuelles jamais supprimées.
+- Tests : psql reçoit `-c` en ANSI sous Windows (accents) → requêtes envoyées sur stdin ; le client
+  MySQL Windows termine ses lignes par `\r\r\n`. Test réel : `sauvegarde_et_restauration_reelles` (`target/pile-bases`).
 
 ## Mailpit (e-mails de test)
 
