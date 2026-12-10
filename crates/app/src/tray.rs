@@ -1,8 +1,7 @@
 //! Icône de la zone de notification et son menu.
 //!
-//! Les libellés sont ici en français en dur : le menu natif ne passe pas par
-//! l'i18n de l'interface web. Ils seront centralisés quand on ajoutera une
-//! deuxième langue.
+//! Le menu natif ne passe pas par l'i18n de l'interface web : ses deux libellés sont
+//! traduits ici, selon `Settings::langue_effective`.
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -10,11 +9,31 @@ use tauri::{
     AppHandle,
 };
 
-pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Ouvrir Rustserv", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Arrêter les services et quitter", true, None::<&str>)?;
+fn libelles(app: &AppHandle) -> [&'static str; 2] {
+    use tauri::Manager;
+    match app.state::<crate::state::AppState>().settings().langue_effective() {
+        "en" => ["Open Rustserv", "Stop the services and quit"],
+        _ => ["Ouvrir Rustserv", "Arrêter les services et quitter"],
+    }
+}
+
+fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let [ouvrir, quitter] = libelles(app);
+    let show = MenuItem::with_id(app, "show", ouvrir, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", quitter, true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&show, &sep, &quit])?;
+    Menu::with_items(app, &[&show, &sep, &quit])
+}
+
+/// Langue changée dans les Paramètres : menu reconstruit.
+pub fn maj_langue(app: &AppHandle) {
+    if let (Some(tray), Ok(m)) = (app.tray_by_id("main"), menu(app)) {
+        let _ = tray.set_menu(Some(m));
+    }
+}
+
+pub fn create(app: &AppHandle) -> tauri::Result<()> {
+    let menu = menu(app)?;
 
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().cloned().expect("icône manquante"))

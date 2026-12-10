@@ -222,6 +222,31 @@
           "vcruntime_min": "14.10"
         }
       ]
+    },
+    "nodejs": {
+      "name": "Node.js",
+      "category": "tool",
+      "homepage": "https://nodejs.org/",
+      "releases": [
+        {
+          "version": "26.15.0",
+          "branch": "26",
+          "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip",
+          "sha256": "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53"
+        },
+        {
+          "version": "24.24.0",
+          "branch": "24",
+          "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip",
+          "sha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+        },
+        {
+          "version": "22.24.0",
+          "branch": "22",
+          "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip",
+          "sha256": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366"
+        }
+      ]
     }
   }
 }

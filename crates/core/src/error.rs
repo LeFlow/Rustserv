@@ -457,6 +457,39 @@ mod tests {
         }
     }
 
+    /// Toutes les langues ont exactement les clés du français, avec les mêmes `{paramètres}`
+    /// (une clé oubliée afficherait le français ; un paramètre renommé resterait affiché brut).
+    #[test]
+    fn langues_completes() {
+        fn feuilles(v: &Value, prefixe: &str, out: &mut std::collections::BTreeMap<String, Vec<String>>) {
+            match v {
+                Value::Object(m) => m.iter().for_each(|(k, v)| feuilles(v, &format!("{prefixe}{k}."), out)),
+                Value::String(s) => {
+                    let mut p: Vec<String> = s.split('{').skip(1).filter_map(|c| c.split_once('}').map(|x| x.0.to_string())).filter(|n| !n.is_empty() && n.chars().all(|c| c.is_alphanumeric() || c == '_')).collect();
+                    p.sort();
+                    p.dedup();
+                    out.insert(prefixe.trim_end_matches('.').to_string(), p);
+                }
+                _ => panic!("valeur inattendue sous {prefixe}"),
+            }
+        }
+        let charge = |texte: &str| {
+            let mut m = std::collections::BTreeMap::new();
+            feuilles(&serde_json::from_str::<Value>(texte).unwrap(), "", &mut m);
+            m
+        };
+        let fr = charge(include_str!("../../../ui/src/i18n/fr.json"));
+        for (langue, texte) in [("en", include_str!("../../../ui/src/i18n/en.json"))] {
+            let autre = charge(texte);
+            let manquantes: Vec<_> = fr.keys().filter(|k| !autre.contains_key(*k)).collect();
+            let en_trop: Vec<_> = autre.keys().filter(|k| !fr.contains_key(*k)).collect();
+            assert!(manquantes.is_empty() && en_trop.is_empty(), "{langue}.json : manquantes {manquantes:?}, en trop {en_trop:?}");
+            for (cle, params) in &fr {
+                assert_eq!(&autre[cle], params, "{langue}.json : paramètres différents pour {cle}");
+            }
+        }
+    }
+
     #[test]
     fn serialise_code_et_params() {
         let e = Error::PortOccupe { port: 80, process: Some("httpd.exe".into()), pid: Some(42) };

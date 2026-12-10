@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t, tErreur } from "../i18n";
+  import { t, tErreur, locale } from "../i18n";
   import { api, type CatalogView, type InstallProgress, type ReleaseView } from "../lib/api";
   import { formatOctets } from "../lib/format";
   import type { Verification } from "../lib/api";
@@ -40,7 +40,7 @@
     }
   }
 
-  const dateHeure = (ts: number) => new Date(ts * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+  const dateHeure = (ts: number) => new Date(ts * 1000).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" });
 
   const cle = (p: string, v: string) => `${p}@${v}`;
 

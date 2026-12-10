@@ -8,7 +8,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { t, tErreur } from "../i18n";
+  import { langue, t, tErreur } from "../i18n";
   import { api, nomMoteur, type BaseVersion, type EtapeCreation, type ModeleSite, type ResultatCreation } from "../lib/api";
   import LogoSite from "../components/LogoSite.svelte";
 
@@ -84,7 +84,7 @@
     etape = null;
     try {
       resultat = await api.siteCreate(
-        { nom, modele, titre: titre || undefined, admin: admin || undefined, mot_de_passe: motDePasse || undefined, email: email || undefined },
+        { nom, modele, titre: titre || undefined, admin: admin || undefined, mot_de_passe: motDePasse || undefined, email: email || undefined, langue: langue() },
         php || null,
         modele === "vide" ? null : base || null,
       );

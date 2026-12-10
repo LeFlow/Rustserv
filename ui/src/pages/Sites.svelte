@@ -7,7 +7,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { t, tErreur } from "../i18n";
+  import { langue, t, tErreur } from "../i18n";
   import { api, nomMoteur, type BaseVersion, type ConfigVscode, type HostsStatus, type PhpVersionView, type PlanPhp, type Rapport, type RapportConversion, type SiteConfig, type SiteView, type SslStatus } from "../lib/api";
   import LogoSite from "../components/LogoSite.svelte";
   import { nouveauTerminal } from "../lib/terminaux.svelte";
@@ -36,7 +36,7 @@
   async function configurerVscode(site: string) {
     menuOuvert = null;
     try {
-      vscode = { site, c: await api.siteVscodeDebug(site) };
+      vscode = { site, c: await api.siteVscodeDebug(site, langue()) };
     } catch (e) {
       erreur = tErreur(e);
     }

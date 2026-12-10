@@ -3,14 +3,14 @@
   totaux, puis un bloc repliable par fichier avec ses messages.
 -->
 <script lang="ts">
-  import { t } from "../i18n";
+  import { t, locale } from "../i18n";
   import type { Rapport } from "../lib/api";
 
   let { rapport }: { rapport: Rapport } = $props();
   /** Fichiers dépliés (tous dépliés par défaut s'il y en a peu). */
   let ouverts = $state<Record<string, boolean>>({});
   const deplie = (chemin: string) => ouverts[chemin] ?? rapport.fichiers.length <= 5;
-  const secondes = (ms: number) => (ms / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+  const secondes = (ms: number) => (ms / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 });
 </script>
 
 <div class="rapport">

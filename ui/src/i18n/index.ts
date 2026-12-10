@@ -1,21 +1,37 @@
 // Mini système de traduction.
 //
-// - Les textes sont dans des fichiers JSON par langue (fr.json, plus tard en.json…).
+// - Les textes sont dans des fichiers JSON par langue (fr.json, en.json) ; le test Rust
+//   `error::tests::langues_completes` vérifie qu'ils ont les mêmes clés et paramètres.
 // - Les clés sont hiérarchiques : "erreurs.port.occupe".
 // - Les paramètres s'écrivent {nom} dans le texte : "Le port {port} est utilisé".
 //
 // Le Rust renvoie des erreurs { code, params } : `tErreur()` les traduit.
 
 import fr from "./fr.json";
+import en from "./en.json";
 
 type Dict = { [k: string]: string | Dict };
-const langues: Record<string, Dict> = { fr };
+const langues: Record<string, Dict> = { fr, en };
+let code = "fr";
 let courante: Dict = langues.fr;
 
-/** Change la langue (si elle existe). */
-export function setLangue(code: string) {
-  courante = langues[code] ?? langues.fr;
+/** Langue de Windows (vue par WebView2) : français pour toute variante, sinon anglais. */
+function langueSysteme(): string {
+  return navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en";
 }
+
+/** Applique la langue choisie dans les Paramètres (`null` = langue de Windows). */
+export function choisirLangue(choix: string | null | undefined) {
+  code = choix && choix in langues ? choix : langueSysteme();
+  courante = langues[code];
+  document.documentElement.lang = code;
+}
+
+/** Code de la langue courante (« fr », « en »). */
+export const langue = () => code;
+
+/** Locale pour les dates et nombres (toLocaleString). */
+export const locale = () => (code === "fr" ? "fr-FR" : "en-GB");
 
 function lookup(dict: Dict, cle: string): string | undefined {
   let node: string | Dict | undefined = dict;

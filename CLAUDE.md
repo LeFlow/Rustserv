@@ -39,7 +39,12 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.js
   chaque variante a un `code()` (ex. `port.occupe`) + `params()`. Sérialisée en
   `{code, params, detail}`, traduite côté UI par `tErreur()` via `erreurs.<code>` dans
   `ui/src/i18n/fr.json`. Toute nouvelle variante ⇒ ajouter sa traduction.
-- **i18n** : textes UI uniquement dans `ui/src/i18n/<langue>.json`, appel `t("cle", {params})`.
+- **i18n** : textes UI uniquement dans `ui/src/i18n/<langue>.json` (**fr** et **en**), appel `t("cle", {params})`.
+  Toute nouvelle clé ⇒ dans **les deux** fichiers (test `error::tests::langues_completes` : mêmes clés,
+  mêmes `{params}`). Dates/nombres : `locale()`, tailles : `formatOctets` (jamais « fr-FR » en dur).
+  `settings.langue` (None = langue de Windows : `navigator.language` côté UI, `platform::langue_systeme`
+  côté Rust pour le menu de la zone de notification). Changement ⇒ fenêtre rechargée + `tray::maj_langue`.
+  WordPress créé dans la langue de l'interface ; noms des configurations VS Code aussi.
 - **Code Windows** isolé dans `crates/core/src/platform/` (prévoir un équivalent unix plus tard).
 - Commentaires et noms métier en français ; code idiomatique Rust/TS.
 - Tests unitaires obligatoires pour : gestionnaire php.ini, catalogue.
@@ -366,6 +371,13 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.js
   changé, l'ancien chemin (formes `C:\` et `C:/`) est remplacé dans `etc/**` (ini, conf, php, neon,
   json + sauvegardes `php.ini.<horodatage>`) et `data/*/my.ini`. Vérifié sur la vraie copie (7 fichiers).
 - Compatibilité : annulation des tests/analyses via `compat::ou_annuler` (kill_on_drop des processus).
+
+## Node.js (catalogue `nodejs`)
+
+- Zip officiel `nodejs.org/dist/v<v>/node-v<v>-win-x64.zip`, SHA256 de `SHASUMS256.txt` ; branche =
+  majeure (« 24 »). `remote::parse_node` : lignes LTS maintenues (dernière publication < 200 j de la
+  plus récente), 3 max. Terminal : Node.js le plus récent installé dans le PATH, `npm_config_cache`
+  = `tmp/npm-cache` (portable ; globaux `npm i -g` dans le dossier de Node). Test réel `nodejs_et_npm_reels`.
 
 ## Catalogue (`catalog/catalog.json`)
 

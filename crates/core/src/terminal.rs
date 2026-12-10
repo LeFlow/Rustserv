@@ -63,9 +63,14 @@ impl Stack<'_> {
                 vars.extend([("PGHOST".into(), "127.0.0.1".into()), ("PGPORT".into(), port), ("PGUSER".into(), "postgres".into())]);
             }
         }
-        for (pkg, sous) in [("composer", ""), ("nodejs", "")] {
+        for pkg in ["composer", "nodejs"] {
             if let Some(p) = self.installed.iter().filter(|p| p.package == pkg).max_by(|a, b| version::cmp(&a.version, &b.version)) {
-                prefix.push(if sous.is_empty() { p.path.clone() } else { p.path.join(sous) });
+                prefix.push(p.path.clone());
+                if pkg == "nodejs" {
+                    // Portable : cache npm dans le dossier Rustserv (sinon dans %LOCALAPPDATA%).
+                    // Les paquets globaux (`npm i -g`) vont déjà dans le dossier de Node.
+                    vars.push(("npm_config_cache".into(), self.paths.tmp().join("npm-cache").display().to_string()));
+                }
             }
         }
         let path = std::env::join_paths(prefix.iter().cloned().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())))
@@ -237,7 +242,7 @@ mod tests {
             installed_at: 0,
             path: paths.bin().join(n).join(format!("{n}-{v}")),
         };
-        let installed = vec![pkg("php", "8.3.37"), pkg("php", "7.4.33"), pkg("mariadb", "12.3.4")];
+        let installed = vec![pkg("php", "8.3.37"), pkg("php", "7.4.33"), pkg("mariadb", "12.3.4"), pkg("nodejs", "22.24.0"), pkg("nodejs", "24.24.0")];
         let mut settings = crate::Settings::default();
         settings.site_php.insert("ancien".into(), "7.4".into());
         let st = Stack::new(&paths, &settings, &installed);
@@ -250,6 +255,9 @@ mod tests {
         let path = &env.vars.iter().find(|(k, _)| k == "PATH").unwrap().1;
         assert!(path.starts_with(&env.path_prefix[0].display().to_string()));
         assert!(env.vars.iter().any(|(k, v)| k == "PHPRC" && v.ends_with("7.4.33")));
+        assert!(env.path_prefix.iter().any(|p| p.ends_with("nodejs-24.24.0")), "Node.js le plus récent");
+        assert!(!env.path_prefix.iter().any(|p| p.ends_with("nodejs-22.24.0")));
+        assert!(env.vars.iter().any(|(k, v)| k == "npm_config_cache" && v.ends_with("npm-cache")), "cache npm portable");
 
         let defaut = st.terminal_env(None).unwrap();
         assert_eq!(defaut.cwd, paths.www());

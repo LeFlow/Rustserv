@@ -52,6 +52,9 @@ pub struct Versions {
     pub php: Option<String>,
 }
 
+/// Langues de l'interface (fichiers ui/src/i18n/<langue>.json).
+pub const LANGUES: &[&str] = &["fr", "en"];
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
@@ -65,6 +68,8 @@ pub struct Settings {
     pub acces_reseau: bool,
     /// Démarrer les services (« Tout démarrer ») dès le lancement de Rustserv. Faux par défaut.
     pub services_au_lancement: bool,
+    /// Langue de l'interface (« fr », « en ») ; absent = langue de Windows.
+    pub langue: Option<String>,
     /// Domaine des sites (`monsite.test`).
     pub tld: String,
     /// Fuseau horaire PHP par défaut (date.timezone).
@@ -90,6 +95,7 @@ impl Default for Settings {
             php_pool_size: 4,
             acces_reseau: false,
             services_au_lancement: false,
+            langue: None,
             tld: "test".into(),
             timezone: "Europe/Paris".into(),
             site_php: BTreeMap::new(),
@@ -172,7 +178,20 @@ impl Settings {
         if self.timezone.trim().is_empty() {
             return invalide("le fuseau horaire est obligatoire".into());
         }
+        if let Some(l) = &self.langue {
+            if !LANGUES.contains(&l.as_str()) {
+                return invalide(format!("langue inconnue : {l}"));
+            }
+        }
         Ok(())
+    }
+
+    /// Langue à utiliser : celle choisie, sinon celle de Windows (français ou anglais).
+    pub fn langue_effective(&self) -> &str {
+        match self.langue.as_deref() {
+            Some(l) if LANGUES.contains(&l) => l,
+            _ => crate::platform::langue_systeme(),
+        }
     }
 
     pub fn save(&self, paths: &Paths) -> Result<()> {

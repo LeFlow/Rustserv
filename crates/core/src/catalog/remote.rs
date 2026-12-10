@@ -9,6 +9,7 @@
 //! | adminer  | GitHub (vrana/adminer)                   | publiée (digest GitHub)          |
 //! | wp-cli   | GitHub (wp-cli/wp-cli)                   | publiée (digest GitHub)          |
 //! | mailpit  | GitHub (axllent/mailpit)                 | publiée (digest GitHub)          |
+//! | nodejs   | nodejs.org/dist/index.json (LTS)         | publiée (SHASUMS256.txt)         |
 //! | nginx    | nginx.org/en/download.html               | **calculée** au téléchargement   |
 //!
 //! Chaque source est indépendante : une source indisponible n'empêche pas les autres.
@@ -168,9 +169,50 @@ async fn mailpit(client: &reqwest::Client) -> Result<Vec<Release>> {
     Ok(vec![release(&v, url, sha)])
 }
 
+/// Lignes LTS de Node.js encore maintenues : la plus récente version Windows (zip x64) de
+/// chaque majeure LTS, en écartant les lignes sans publication depuis plus de 200 jours
+/// par rapport à la plus récente (fin de vie : plus de correctifs). 3 lignes au plus.
+pub fn parse_node(index: &Value) -> Vec<(String, String)> {
+    let mut lignes: Vec<(String, String, String)> = Vec::new(); // (version, majeure, date)
+    for r in index.as_array().into_iter().flatten() {
+        let (Some(v), Some(date)) = (r["version"].as_str(), r["date"].as_str()) else { continue };
+        let lts = r["lts"].as_str().is_some();
+        let zip = r["files"].as_array().is_some_and(|f| f.iter().any(|x| x == "win-x64-zip"));
+        let v = v.trim_start_matches('v');
+        let majeure = v.split('.').next().unwrap_or_default().to_string();
+        if lts && zip && !lignes.iter().any(|(_, m, _)| *m == majeure) {
+            lignes.push((v.to_string(), majeure, date.to_string()));
+        }
+    }
+    lignes.sort_by(|a, b| version::cmp(&b.0, &a.0));
+    let jours = |d: &str| -> Option<i64> {
+        let mut p = d.split('-').map(|x| x.parse::<i64>().ok());
+        let (a, m, j) = (p.next()??, p.next()??, p.next()??);
+        Some(a * 365 + m * 30 + j)
+    };
+    let recente = lignes.iter().filter_map(|l| jours(&l.2)).max().unwrap_or(0);
+    lignes.into_iter().filter(|l| jours(&l.2).is_some_and(|d| recente - d <= 200)).take(3).map(|(v, m, _)| (v, m)).collect()
+}
+
+async fn nodejs(client: &reqwest::Client) -> Result<Vec<Release>> {
+    let index = json(client, "https://nodejs.org/dist/index.json").await?;
+    let mut v = Vec::new();
+    for (version, majeure) in parse_node(&index) {
+        let fichier = format!("node-v{version}-win-x64.zip");
+        let sommes = texte(client, &format!("https://nodejs.org/dist/v{version}/SHASUMS256.txt")).await?;
+        let Some(sha) = sommes.lines().find_map(|l| l.strip_suffix(&format!("  {fichier}")).map(str::trim)) else {
+            return Err(Error::Interne(format!("empreinte de {fichier} absente de SHASUMS256.txt")));
+        };
+        let mut r = release(&version, format!("https://nodejs.org/dist/v{version}/{fichier}"), sha.to_string());
+        r.branch = Some(majeure);
+        v.push(r);
+    }
+    Ok(v)
+}
+
 /// Interroge toutes les sources (en parallèle).
 pub async fn fetch_all(client: &reqwest::Client) -> Trouvailles {
-    let (php, ng, ap, ma, co, ad, wp, mp) = tokio::join!(
+    let (php, ng, ap, ma, co, ad, wp, mp, nd) = tokio::join!(
         php_remote::fetch(client),
         nginx(client),
         apache(client),
@@ -178,10 +220,11 @@ pub async fn fetch_all(client: &reqwest::Client) -> Trouvailles {
         composer(client),
         adminer(client),
         wp_cli(client),
-        mailpit(client)
+        mailpit(client),
+        nodejs(client)
     );
     let mut t = Trouvailles::default();
-    for (id, res) in [("php", php), ("nginx", ng), ("apache", ap), ("mariadb", ma), ("composer", co), ("adminer", ad), ("wp-cli", wp), ("mailpit", mp)] {
+    for (id, res) in [("php", php), ("nginx", ng), ("apache", ap), ("mariadb", ma), ("composer", co), ("adminer", ad), ("wp-cli", wp), ("mailpit", mp), ("nodejs", nd)] {
         match res {
             Ok(v) => t.releases.extend(v.into_iter().map(|r| (id.to_string(), r))),
             Err(e) => {
@@ -196,6 +239,21 @@ pub async fn fetch_all(client: &reqwest::Client) -> Trouvailles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn index_node() {
+        let index: Value = serde_json::from_str(r#"[
+            {"version":"v27.0.0","date":"2026-12-09","lts":false,"files":["win-x64-zip"]},
+            {"version":"v26.15.0","date":"2026-12-07","lts":"Lithium","files":["win-x64-zip"]},
+            {"version":"v26.14.0","date":"2026-11-01","lts":"Lithium","files":["win-x64-zip"]},
+            {"version":"v24.24.0","date":"2026-12-07","lts":"Krypton","files":["win-x64-zip"]},
+            {"version":"v22.24.0","date":"2026-12-07","lts":"Jod","files":["win-x64-zip"]},
+            {"version":"v20.20.2","date":"2026-03-24","lts":"Iron","files":["win-x64-zip"]},
+            {"version":"v18.20.8","date":"2025-03-27","lts":"Hydrogen","files":["win-x64-msi"]}
+        ]"#).unwrap();
+        let l = parse_node(&index);
+        assert_eq!(l, [("26.15.0".to_string(), "26".to_string()), ("24.24.0".into(), "24".into()), ("22.24.0".into(), "22".into())], "LTS maintenues, sans la 20 (fin de vie)");
+    }
 
     #[test]
     fn page_nginx() {

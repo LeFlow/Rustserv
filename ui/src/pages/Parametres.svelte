@@ -33,6 +33,7 @@
     try {
       const v = await api.settingsGet();
       reglages = v.settings;
+      langueEnregistree = v.settings.langue;
       tlds = v.tlds;
       if (v.warning) avertissement = tErreur(v.warning);
       demarrage = await api.demarrageWindowsGet();
@@ -40,6 +41,9 @@
       message = { ok: false, texte: tErreur(e) };
     }
   });
+
+  /** Langue enregistrée : une autre langue recharge la fenêtre après l'enregistrement. */
+  let langueEnregistree: string | null = null;
 
   async function enregistrer(ev: SubmitEvent) {
     ev.preventDefault();
@@ -50,6 +54,10 @@
       // $state.snapshot : copie « simple » de l'objet réactif pour l'envoyer au backend.
       const r = await api.settingsSave($state.snapshot(reglages));
       domaineChange = r.domaine_change;
+      if (reglages.langue !== langueEnregistree) {
+        location.reload();
+        return;
+      }
       let texte = t(r.domaine_change ? "parametres.enregistre_domaine" : "parametres.enregistre_simple");
       if (r.redemarrage_requis) texte += " " + t("parametres.redemarrage_requis");
       message = { ok: true, texte };
@@ -107,6 +115,16 @@
       <p class="muted petit">{t("parametres.tld_pourquoi")}</p>
       <label class="case"><input type="checkbox" bind:checked={reglages.acces_reseau} /> {t("parametres.acces_reseau")}</label>
       <p class="muted petit">{t(reglages.acces_reseau ? "parametres.acces_reseau_oui" : "parametres.acces_reseau_non")}</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>{t("parametres.langue")}</legend>
+      <select bind:value={reglages.langue}>
+        <option value={null}>{t("parametres.langue_auto")}</option>
+        <option value="fr">Français</option>
+        <option value="en">English</option>
+      </select>
+      <p class="muted petit">{t("parametres.langue_aide")}</p>
     </fieldset>
 
     <fieldset>

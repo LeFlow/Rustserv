@@ -1,3 +1,4 @@
+import { langue, locale } from "../i18n";
 // Petites fonctions de mise en forme réutilisables.
 
 /** [80, 443] → « 80, 443 » ; [9850…9853, 9740…9743] → « 9850-9853, 9740-9743 ». */
@@ -23,14 +24,14 @@ export function groupesPhp<T extends { id: string }>(membres: T[]): [string, T[]
   return [...m.entries()];
 }
 
-/** 34185054 → « 32,6 Mo » (unités françaises : o, Ko, Mo, Go). */
+/** 34185054 → « 32,6 Mo » (en anglais : « 32.6 MB »). */
 export function formatOctets(n: number): string {
-  const unites = ["o", "Ko", "Mo", "Go"];
+  const unites = langue() === "fr" ? ["o", "Ko", "Mo", "Go"] : ["B", "KB", "MB", "GB"];
   let i = 0;
   let v = n;
   while (v >= 1024 && i < unites.length - 1) {
     v /= 1024;
     i++;
   }
-  return `${v.toLocaleString("fr-FR", { maximumFractionDigits: i === 0 ? 0 : 1 })} ${unites[i]}`;
+  return `${v.toLocaleString(locale(), { maximumFractionDigits: i === 0 ? 0 : 1 })} ${unites[i]}`;
 }

@@ -107,6 +107,8 @@ export interface Settings {
   acces_reseau: boolean;
   /** « Tout démarrer » au lancement de Rustserv. */
   services_au_lancement: boolean;
+  /** « fr », « en » ; null = langue de Windows. */
+  langue: string | null;
   tld: string;
   timezone: string;
 }
@@ -213,6 +215,8 @@ export interface DemandeCreation {
   admin?: string;
   mot_de_passe?: string;
   email?: string;
+  /** Langue de l'interface : WordPress est installé dans cette langue. */
+  langue?: string;
 }
 
 export interface ResultatCreation {
@@ -506,7 +510,7 @@ export const api = {
   demarrageWindowsSet: (actif: boolean) => invoke<DemarrageWindows>("demarrage_windows_set", { actif }),
   xdebugGet: (version: string) => invoke<ReglagesXdebug>("php_xdebug_get", { version }),
   xdebugDemarrage: (version: string, demarrage: DemarrageXdebug) => invoke<void>("php_xdebug_demarrage", { version, demarrage }),
-  siteVscodeDebug: (site: string) => invoke<ConfigVscode>("site_vscode_debug", { site }),
+  siteVscodeDebug: (site: string, langue: string) => invoke<ConfigVscode>("site_vscode_debug", { site, langue }),
   siteBackups: (site: string) => invoke<SauvegardesSite>("site_backups", { site }),
   siteBackup: (site: string) => invoke<Sauvegarde>("site_backup", { site }),
   /** Renvoie la sauvegarde automatique de l'état précédent (null si la base n'existait pas). */

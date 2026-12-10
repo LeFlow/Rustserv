@@ -119,7 +119,7 @@ pub async fn site_create(
 
 /// Crée (ou met à jour) `.vscode/launch.json` du site avec le PHP du site.
 #[tauri::command]
-pub fn site_vscode_debug(state: State<'_, AppState>, site: String) -> Result<rustserv_core::php::xdebug::ConfigVscode> {
+pub fn site_vscode_debug(state: State<'_, AppState>, site: String, langue: Option<String>) -> Result<rustserv_core::php::xdebug::ConfigVscode> {
     use rustserv_core::php::{setup::php_ini_path, xdebug};
     let dossier = state.paths.www().join(&site);
     if !rustserv_core::sauvegarde::site_valide(&site) || !dossier.is_dir() {
@@ -129,7 +129,7 @@ pub fn site_vscode_debug(state: State<'_, AppState>, site: String) -> Result<rus
     let installed = state.installer.installed()?;
     let php = Stack::new(&state.paths, &settings, &installed).site_php(&site).cloned().ok_or_else(|| Error::NonInstalle { id: "php".into(), version: String::new() })?;
     let reglages = state.orchestrator.xdebug_reglages(&state.installer, &settings, &php.version)?;
-    let contenu = xdebug::launch_json(&php.path.join("php.exe"), &php_ini_path(&state.paths, &php.version), reglages.port);
+    let contenu = xdebug::launch_json(&php.path.join("php.exe"), &php_ini_path(&state.paths, &php.version), reglages.port, langue.as_deref() == Some("en"));
     xdebug::ecrire_vscode(&dossier, &contenu)
 }
 

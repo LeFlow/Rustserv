@@ -258,17 +258,21 @@ pub struct SaveResult {
 /// (configurations et certificats régénérés, serveur web redémarré s'il tournait) ;
 /// les autres réglages s'appliquent au prochain (re)démarrage des services.
 #[tauri::command]
-pub async fn settings_save(state: State<'_, AppState>, settings: Settings) -> Result<SaveResult> {
+pub async fn settings_save(app: tauri::AppHandle, state: State<'_, AppState>, settings: Settings) -> Result<SaveResult> {
     settings.validate()?;
     let ancien = state.settings();
     settings.save(&state.paths)?;
     let domaine_change = settings.tld != ancien.tld;
     // Autres changements (ports, serveur web, pool PHP…) : effectifs au prochain redémarrage.
-    let autres_changements = Settings { tld: settings.tld.clone(), ..ancien.clone() } != settings;
+    // La langue s'applique tout de suite (interface rechargée, menu de la zone de notification).
+    let autres_changements = Settings { tld: settings.tld.clone(), langue: settings.langue.clone(), ..ancien.clone() } != settings;
     *state.settings.write().map_err(|e| Error::Interne(e.to_string()))? = settings.clone();
     let en_marche = !state.orchestrator.running_groups().is_empty();
     if autres_changements && en_marche {
         *state.restart_pending.lock().map_err(|e| Error::Interne(e.to_string()))? = true;
+    }
+    if settings.langue != ancien.langue {
+        crate::tray::maj_langue(&app);
     }
     if domaine_change {
         tracing::info!(de = %ancien.tld, vers = %settings.tld, "domaine des sites modifié");

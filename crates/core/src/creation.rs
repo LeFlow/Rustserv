@@ -58,6 +58,9 @@ pub struct Demande {
     /// WordPress : e-mail de l'administrateur (défaut : `admin@<domaine>`).
     #[serde(default)]
     pub email: Option<String>,
+    /// Langue de l'interface (« fr », « en ») : WordPress est installé dans cette langue.
+    #[serde(default)]
+    pub langue: Option<String>,
 }
 
 /// Instance de base de données démarrée par l'appelant.
@@ -375,9 +378,12 @@ async fn etapes(
             php(paths, &php_site, &ini, dossier, &wp(&args), DELAI_WP).await?;
             // Adresses « jolies » (/mon-article/) : nginx les gère déjà ; --hard écrit le .htaccess pour Apache.
             php(paths, &php_site, &ini, dossier, &wp(&["rewrite", "structure", "/%postname%/", "--hard"]), DELAI_WP).await?;
-            // Français : facultatif (traduction indisponible = site en anglais, pas un échec).
-            if let Err(e) = php(paths, &php_site, &ini, dossier, &wp(&["language", "core", "install", "fr_FR", "--activate"]), DELAI_WP).await {
-                tracing::warn!(site = nom, erreur = %e, "traduction française de WordPress non installée");
+            // Français (sauf interface en anglais) : facultatif (traduction indisponible = site
+            // en anglais, pas un échec).
+            if demande.langue.as_deref() != Some("en") {
+                if let Err(e) = php(paths, &php_site, &ini, dossier, &wp(&["language", "core", "install", "fr_FR", "--activate"]), DELAI_WP).await {
+                    tracing::warn!(site = nom, erreur = %e, "traduction française de WordPress non installée");
+                }
             }
             resultat.admin_url = Some(format!("{}/wp-admin/", url.trim_end_matches('/')));
             resultat.admin = Some(admin);

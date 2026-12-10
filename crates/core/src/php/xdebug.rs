@@ -83,21 +83,31 @@ pub fn regler_demarrage(ini: &mut IniFile, d: Demarrage) {
     }
 }
 
+/// Noms des deux configurations (selon la langue de l'interface).
+fn noms(anglais: bool) -> [&'static str; 2] {
+    if anglais {
+        ["Rustserv: listen for Xdebug", "Rustserv: launch current script"]
+    } else {
+        ["Rustserv : écouter Xdebug", "Rustserv : lancer le script ouvert"]
+    }
+}
+
 /// Configuration VS Code (extension « PHP Debug » de xdebug.org) :
 /// 1. écouter Xdebug (pages ouvertes dans le navigateur) ;
 /// 2. lancer le script PHP ouvert, avec le PHP et le php.ini du site.
-pub fn launch_json(php_exe: &Path, php_ini: &Path, port: u16) -> String {
+pub fn launch_json(php_exe: &Path, php_ini: &Path, port: u16, anglais: bool) -> String {
+    let [ecouter, script] = noms(anglais);
     let v = serde_json::json!({
         "version": "0.2.0",
         "configurations": [
             {
-                "name": "Rustserv : écouter Xdebug",
+                "name": ecouter,
                 "type": "php",
                 "request": "launch",
                 "port": port,
             },
             {
-                "name": "Rustserv : lancer le script ouvert",
+                "name": script,
                 "type": "php",
                 "request": "launch",
                 "program": "${file}",
@@ -130,7 +140,7 @@ pub fn ecrire_vscode(dossier_site: &Path, contenu: &str) -> Result<ConfigVscode>
     let dossier = dossier_site.join(".vscode");
     let fichier = dossier.join("launch.json");
     let existant = std::fs::read_to_string(&fichier).ok();
-    let ecrit = existant.as_deref().is_none_or(|t| t.contains("\"Rustserv : écouter Xdebug\""));
+    let ecrit = existant.as_deref().is_none_or(|t| [false, true].iter().any(|&a| t.contains(&format!("\"{}\"", noms(a)[0]))));
     if ecrit && existant.as_deref() != Some(contenu) {
         std::fs::create_dir_all(&dossier).map_err(|e| Error::fichier(&dossier, e))?;
         crate::fichiers::ecrire_atomique(&fichier, contenu.as_bytes()).map_err(|e| Error::fichier(&fichier, e))?;
@@ -162,7 +172,7 @@ mod tests {
 
     #[test]
     fn launch_json_valide_et_fichier_personnel_respecte() {
-        let c = launch_json(Path::new(r"C:\Rustserv\bin\php\php-8.3.30\php.exe"), Path::new(r"C:\Rustserv\etc\php\8.3.30\php.ini"), 9003);
+        let c = launch_json(Path::new(r"C:\Rustserv\bin\php\php-8.3.30\php.exe"), Path::new(r"C:\Rustserv\etc\php\8.3.30\php.ini"), 9003, false);
         let v: serde_json::Value = serde_json::from_str(&c).unwrap();
         assert_eq!(v["configurations"][0]["port"], 9003);
         assert_eq!(v["configurations"][1]["runtimeExecutable"], r"C:\Rustserv\bin\php\php-8.3.30\php.exe");
@@ -175,6 +185,10 @@ mod tests {
         let c2 = c.replace("8.3.30", "8.3.31");
         assert!(ecrire_vscode(t.path(), &c2).unwrap().ecrit);
         assert!(std::fs::read_to_string(&r.fichier).unwrap().contains("8.3.31"));
+        // Fichier de Rustserv en anglais : remplacé aussi (changement de langue).
+        assert!(ecrire_vscode(t.path(), &launch_json(Path::new("php.exe"), Path::new("php.ini"), 9003, true)).unwrap().ecrit);
+        assert!(std::fs::read_to_string(&r.fichier).unwrap().contains("Rustserv: listen for Xdebug"));
+        assert!(ecrire_vscode(t.path(), &c).unwrap().ecrit);
         // Fichier personnel : intact.
         std::fs::write(&r.fichier, "{ \"configurations\": [] }").unwrap();
         let r = ecrire_vscode(t.path(), &c).unwrap();

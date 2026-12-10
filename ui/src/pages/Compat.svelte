@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t, tErreur } from "../i18n";
+  import { t, tErreur, locale } from "../i18n";
   import { api, type PhpVersionView, type Rapport, type RunResult, type SiteView, type ToolsStatus, type TypeTest } from "../lib/api";
   import RapportAnalyse from "./RapportAnalyse.svelte";
 
@@ -145,7 +145,7 @@
     return m;
   });
   const sortiesDifferentes = $derived(groupes.size > 1);
-  const secondes = (ms: number) => (ms / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+  const secondes = (ms: number) => (ms / 1000).toLocaleString(locale(), { maximumFractionDigits: 2 });
 </script>
 
 <div class="haut">
@@ -189,7 +189,7 @@
       </label>
       {#if type === "script"}
         <label class="grand">{t("compat.fichier")}
-          <input type="text" placeholder="ex. index.php ou scripts/test.php" bind:value={script} />
+          <input type="text" placeholder={t("compat.fichier_exemple")} bind:value={script} />
         </label>
       {/if}
     </div>

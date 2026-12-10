@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t, tErreur } from "../i18n";
+  import { t, tErreur, locale } from "../i18n";
   import { api, type InstallProgress, type PhpVersionView, type PhpView } from "../lib/api";
   import { formatOctets } from "../lib/format";
   import Extensions from "./Extensions.svelte";
@@ -89,7 +89,7 @@
   }
 
   function depuis(ts: number): string {
-    return new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    return new Date(ts * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   }
 </script>
 

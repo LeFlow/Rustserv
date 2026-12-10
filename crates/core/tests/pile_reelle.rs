@@ -401,7 +401,7 @@ async fn creation_de_sites_reelle() {
         let _ = rustserv_core::migration::run::supprimer_base(&client, base.moteur, base.port, b).await;
     }
 
-    let demande = |nom: &str, modele| Demande { nom: nom.into(), modele, titre: Some("Mon blog de test".into()), admin: None, mot_de_passe: None, email: None };
+    let demande = |nom: &str, modele| Demande { nom: nom.into(), modele, titre: Some("Mon blog de test".into()), admin: None, mot_de_passe: None, email: None, langue: None };
     let etapes = std::sync::Mutex::new(Vec::new());
     let progression = |e| etapes.lock().unwrap().push(e);
     let mut resultats = Vec::new();
@@ -1743,7 +1743,7 @@ async fn xdebug_session_reelle() {
     let script = site.join("index.php");
     std::fs::write(&script, "<?php\n$total = 0;\nforeach ([20, 22] as $n) {\n    $total += $n;\n}\necho \"total=$total\";\n").unwrap();
     let ini = rustserv_core::php::php_ini_path(&paths, &v);
-    let lj: serde_json::Value = serde_json::from_str(&xdebug::launch_json(&php.path.join("php.exe"), &ini, port)).unwrap();
+    let lj: serde_json::Value = serde_json::from_str(&xdebug::launch_json(&php.path.join("php.exe"), &ini, port, false)).unwrap();
     let mut args: Vec<String> = lj["configurations"][1]["runtimeArgs"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
     args.push(format!("-dxdebug.client_port={port}"));
     args.push(script.display().to_string());
@@ -1808,5 +1808,45 @@ async fn xdebug_session_reelle() {
     orch.set_extension(&inst, &settings, &v, "xdebug", false).await.unwrap();
     orch.stop(Group::Web).await.unwrap();
     orch.stop(Group::Php).await.unwrap();
+    let _ = std::fs::remove_dir_all(&site);
+}
+
+/// Node.js depuis le catalogue (`target/pile-test`) : installé, présent dans le PATH du
+/// terminal d'un site, `npm install` réel avec le cache npm dans le dossier Rustserv.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn nodejs_et_npm_reels() {
+    let paths = Paths::new(racine());
+    paths.ensure_layout().unwrap();
+    let cat = Catalog::embedded().unwrap();
+    let inst = Installer::new(paths.clone()).unwrap();
+    installe(&inst, &cat, "nodejs", Some("24")).await;
+    let installed = inst.installed().unwrap();
+    let node = installed.iter().find(|p| p.package == "nodejs").unwrap();
+    println!("Node.js {} dans {}", node.version, node.path.display());
+    assert!(node.path.join("node.exe").is_file() && node.path.join("npm.cmd").is_file(), "dossier de premier niveau retiré");
+
+    let site = paths.www().join("appli-node");
+    let _ = std::fs::remove_dir_all(&site);
+    std::fs::create_dir_all(&site).unwrap();
+    let settings = Settings::default();
+    let env = Stack::new(&paths, &settings, &installed).terminal_env(Some("appli-node")).unwrap();
+    let cache = paths.tmp().join("npm-cache");
+    let _ = std::fs::remove_dir_all(&cache);
+    let lancer = |commande: &str| {
+        let o = std::process::Command::new("cmd").args(["/C", commande]).current_dir(&env.cwd).envs(env.vars.iter().map(|(k, v)| (k.as_str(), v.as_str()))).output().unwrap();
+        let sortie = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        assert!(o.status.success(), "{commande} :\n{sortie}");
+        sortie.trim().to_string()
+    };
+    let v = lancer("node -v");
+    assert_eq!(v, format!("v{}", node.version), "le node du PATH est celui de Rustserv");
+    println!("node {v}, npm {}", lancer("npm -v"));
+    lancer("npm init -y");
+    lancer("npm install is-number@7 --no-audit --no-fund");
+    assert!(site.join("node_modules").join("is-number").join("package.json").is_file());
+    std::fs::write(site.join("essai.js"), "console.log(require('is-number')(42));").unwrap();
+    assert_eq!(lancer("node essai.js"), "true");
+    assert!(cache.is_dir(), "cache npm dans tmp/npm-cache");
     let _ = std::fs::remove_dir_all(&site);
 }

@@ -5,8 +5,9 @@
 -->
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t, tErreur } from "../i18n";
+  import { t, tErreur, locale } from "../i18n";
   import { api, nomMoteur, type Sauvegarde, type SauvegardesSite } from "../lib/api";
+  import { formatOctets } from "../lib/format";
 
   let { site, fermer }: { site: string; fermer: () => void } = $props();
 
@@ -59,12 +60,8 @@
       return null;
     });
 
-  const date = (secondes: number) => new Date(secondes * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-  function taille(octets: number) {
-    if (octets < 1024) return `${octets} o`;
-    if (octets < 1024 * 1024) return `${(octets / 1024).toFixed(0)} Ko`;
-    return `${(octets / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`;
-  }
+  const date = (secondes: number) => new Date(secondes * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
+  const taille = formatOctets;
   const fermerSiLibre = () => !enCours && (aRestaurer ? (aRestaurer = null) : fermer());
 </script>
 

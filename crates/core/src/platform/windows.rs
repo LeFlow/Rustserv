@@ -510,6 +510,16 @@ pub fn lancement_auto_ecrire(nom: &str, commande: Option<&str>) -> std::io::Resu
     }
 }
 
+// ------------------------------------------------------------------ Langue
+
+/// Langue de l'interface de Windows ramenée aux langues de Rustserv : « fr » pour toute
+/// variante du français (France, Belgique, Canada, Suisse…), sinon « en ».
+pub fn langue_systeme() -> &'static str {
+    let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+    // Identifiant de langue principal = 10 bits de poids faible ; 0x0C = français.
+    if id & 0x3ff == 0x0c { "fr" } else { "en" }
+}
+
 // ------------------------------------------------------------------ Instance unique
 
 /// Rustserv déjà lancé pour ce dossier : verrou (mutex nommé) + événement « afficher la
