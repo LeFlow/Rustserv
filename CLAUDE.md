@@ -182,6 +182,22 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.js
   réécrit »), **sauf** si SMTP vise un serveur distant réglé à la main. Test réel :
   `mailpit_recoit_les_mails_de_php`.
 
+## Sécurité (audit du 2026-12-10)
+
+- Tous les services écoutent sur 127.0.0.1 (bases sans mot de passe : ne jamais changer ça).
+- **DNS rebinding** : le vhost par défaut (localhost, Adminer, http://localhost/<dossier>/) refuse
+  tout `Host` qui n'est ni localhost ni une adresse IP (nginx `return 421`, Apache `<If>` →
+  `Require all denied`) ; Mailpit `--allowed-hosts localhost,127.0.0.1`. Adminer ne se connecte
+  qu'à 127.0.0.1/localhost (identifiants root jamais envoyés ailleurs).
+- Fichiers cachés (`.env`, `.git`…) jamais servis, sauf `/.well-known/` (nginx `caches()` dans
+  chaque server **et** dans les `location ^~ /<dossier>/`, Apache `RedirectMatch 404`).
+- CA HTTPS **restreinte** (name constraints : TLD autorisés + 127.0.0.1/::1, `CaInfo.restreinte`) ;
+  une ancienne CA (sans le champ) affiche un avertissement : Désactiver puis Activer le HTTPS.
+  Test `ca_limitee_aux_domaines_locaux` (webpki) ; Windows l'accepte (`https_nginx_et_apache`).
+- Mot de passe WordPress : `getrandom` (aléa système), tirage sans biais.
+- `chemin_ouvrable` : liste étendue d'extensions exécutables refusées (.url, .appref-ms…).
+- Tests réels : `nginx_puis_apache_servent_php` vérifie Host étranger refusé, .env refusé, .well-known servi.
+
 ## Robustesse
 
 - Échec au démarrage (dossier non inscriptible, initialisation, WebView2 absent) : `main.rs::fatal`

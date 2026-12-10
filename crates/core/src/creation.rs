@@ -148,12 +148,20 @@ pub fn verifier_nom(paths: &Paths, nom: &str) -> Result<()> {
     Ok(())
 }
 
-/// Mot de passe aléatoire lisible (sans caractères ambigus), pour l'administrateur WordPress.
+/// Mot de passe aléatoire lisible (sans caractères ambigus), pour l'administrateur WordPress :
+/// 16 caractères tirés avec l'aléa cryptographique du système (~92 bits). Le site pouvant être
+/// partagé sur Internet, il ne doit pas être devinable (ancienne version : dérivé de l'heure).
 pub fn mot_de_passe_aleatoire() -> String {
-    use sha2::{Digest, Sha256};
     const ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let graine = format!("{:?}{}{:?}", std::time::SystemTime::now(), std::process::id(), std::thread::current().id());
-    Sha256::digest(graine.as_bytes()).iter().take(16).map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char).collect()
+    // Rejet des octets ≥ 220 (= 4 × 55) : chaque caractère est équiprobable.
+    let limite = (256 / ALPHABET.len() * ALPHABET.len()) as u8;
+    let mut mdp = String::new();
+    let mut octets = [0u8; 64];
+    while mdp.len() < 16 {
+        getrandom::fill(&mut octets).expect("aléa du système indisponible");
+        mdp.extend(octets.iter().filter(|b| **b < limite).map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char).take(16 - mdp.len()));
+    }
+    mdp
 }
 
 /// `DATABASE_URL` de Symfony (Doctrine) pour une instance locale.

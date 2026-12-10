@@ -77,6 +77,8 @@ SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
 <Files ".ht*">
     Require all denied
 </Files>
+# Fichiers et dossiers cachés (.env, .git…) jamais servis ; /.well-known/ reste accessible.
+RedirectMatch 404 "/\.(?!well-known/)"
 
 DirectoryIndex index.php index.html index.htm
 
@@ -111,6 +113,12 @@ ProxyFCGISetEnvIf "%{HTTP:X-Forwarded-Host} =~ /^[a-z0-9-]+\.trycloudflare\.com$
 {%- macro accueil() %}
     ServerName localhost
     DocumentRoot "{{ www }}"
+    # Protection contre le « DNS rebinding » : un site Internet malveillant qui fait pointer
+    # son nom vers 127.0.0.1 ne doit pas lire les pages locales ni Adminer. Seuls localhost
+    # et les adresses IP (accès depuis un téléphone) sont acceptés.
+    <If "! %{HTTP_HOST} =~ m#^(localhost|127\.0\.0\.1|\[::1\]|[0-9.]+|\[[0-9a-f:.]+\])(:[0-9]+)?$#i">
+        Require all denied
+    </If>
     <Directory "{{ www }}">
         Options Indexes FollowSymLinks
         AllowOverride All

@@ -408,6 +408,10 @@ impl<'a> Stack<'a> {
             "--smtp-auth-allow-insecure".into(),
             // Pas de recherche DNS inverse des clients (lenteurs sous Windows).
             "--smtp-disable-rdns".into(),
+            // Protection contre le « DNS rebinding » : un site malveillant ne peut pas lire
+            // les e-mails capturés en faisant pointer son nom vers 127.0.0.1.
+            "--allowed-hosts".into(),
+            "localhost,127.0.0.1".into(),
             // Pas de vérification de version en ligne ni de statistiques.
             "--disable-version-check".into(),
         ];

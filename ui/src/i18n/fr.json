@@ -157,6 +157,7 @@
     "https_actif": "HTTPS actif",
     "https_ca": "Autorité : {nom}",
     "https_desactiver": "Désactiver le HTTPS",
+    "https_ancienne_ca": "Votre autorité HTTPS date d'avant une protection ajoutée depuis : sa clé, si elle était volée, pourrait servir à imiter n'importe quel site. Cliquez sur « Désactiver le HTTPS » puis « Activer le HTTPS » pour la remplacer par une autorité limitée à vos sites locaux.",
     "https_desactive": "HTTPS désactivé et autorité retirée de Windows.",
     "wp_fix": "Adapter les adresses",
     "wp_fix_en_cours": "Adaptation…",

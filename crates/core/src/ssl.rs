@@ -11,7 +11,8 @@
 use crate::error::{Error, Result};
 use crate::paths::Paths;
 use rcgen::{
-    BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose,
+    BasicConstraints, CertificateParams, CidrSubnet, DistinguishedName, DnType, ExtendedKeyUsagePurpose, GeneralSubtree, IsCa, Issuer, KeyPair,
+    KeyUsagePurpose, NameConstraints,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -36,6 +37,11 @@ pub struct CaInfo {
     pub expire_le: i64,
     /// Empreinte SHA256 du certificat (DER), en hexadécimal.
     pub empreinte: String,
+    /// CA limitée (« name constraints ») aux domaines locaux (.test…) et à 127.0.0.1 / ::1 :
+    /// sa clé, si elle était volée, ne permettrait pas d'usurper un vrai site Internet.
+    /// Faux pour les CA créées avant cette protection (ca.json sans ce champ).
+    #[serde(default)]
+    pub restreinte: bool,
 }
 
 /// CA chargée en mémoire.
@@ -69,6 +75,14 @@ fn ca_params(info: &CaInfo) -> Result<CertificateParams> {
     p.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign, KeyUsagePurpose::DigitalSignature];
     p.not_before = OffsetDateTime::from_unix_timestamp(info.cree_le).map_err(ssl_err)? - Duration::days(1);
     p.not_after = OffsetDateTime::from_unix_timestamp(info.expire_le).map_err(ssl_err)?;
+    if info.restreinte {
+        let mut permis: Vec<GeneralSubtree> = crate::hosts::TLD_AUTORISES.iter().map(|t| GeneralSubtree::DnsName((*t).into())).collect();
+        permis.push(GeneralSubtree::IpAddress(CidrSubnet::V4([127, 0, 0, 1], [255; 4])));
+        let mut ipv6 = [0u8; 16];
+        ipv6[15] = 1;
+        permis.push(GeneralSubtree::IpAddress(CidrSubnet::V6(ipv6, [255; 16])));
+        p.name_constraints = Some(NameConstraints { permitted_subtrees: permis, excluded_subtrees: vec![] });
+    }
     Ok(p)
 }
 
@@ -109,6 +123,7 @@ pub fn ensure_ca(paths: &Paths) -> Result<Ca> {
         cree_le: maintenant.unix_timestamp(),
         expire_le: (maintenant + Duration::days(CA_JOURS)).unix_timestamp(),
         empreinte: String::new(),
+        restreinte: true,
     };
     let key = KeyPair::generate().map_err(ssl_err)?;
     let cert = ca_params(&info0)?.self_signed(&key).map_err(ssl_err)?;
@@ -255,5 +270,35 @@ mod tests {
         let ca3 = ensure_ca(&paths).unwrap();
         assert_ne!(ca3.info.empreinte, ca.info.empreinte);
         ensure_site_cert(&paths, &ca3, "localhost").unwrap();
+    }
+
+    /// La CA ne peut garantir que les domaines locaux : un certificat pour un vrai site,
+    /// signé avec sa clé (volée), est refusé par un vérificateur.
+    #[test]
+    fn ca_limitee_aux_domaines_locaux() {
+        use rustls_pki_types::pem::PemObject;
+        use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
+        let t = tempfile::tempdir().unwrap();
+        let paths = Paths::new(t.path());
+        paths.ensure_layout().unwrap();
+        let ca = ensure_ca(&paths).unwrap();
+        assert!(ca.info.restreinte);
+        let ca_der = CertificateDer::from(ca.der.clone());
+        let ancre = webpki::anchor_from_trusted_cert(&ca_der).unwrap();
+        let verifier = |pem_cert: String, nom: &str| -> std::result::Result<(), webpki::Error> {
+            let der = CertificateDer::from_pem_slice(pem_cert.as_bytes()).unwrap();
+            let ee = webpki::EndEntityCert::try_from(&der).unwrap();
+            ee.verify_for_usage(webpki::ALL_VERIFICATION_ALGS, std::slice::from_ref(&ancre), &[], UnixTime::now(), webpki::KeyUsage::server_auth(), None, None)?;
+            ee.verify_is_valid_for_subject_name(&ServerName::try_from(nom.to_string()).unwrap())
+        };
+        let c = ensure_site_cert(&paths, &ca, "demo.test").unwrap();
+        verifier(std::fs::read_to_string(&c.cert).unwrap(), "demo.test").unwrap();
+        verifier(std::fs::read_to_string(&c.cert).unwrap(), "www.demo.test").unwrap();
+        let l = ensure_site_cert(&paths, &ca, "localhost").unwrap();
+        verifier(std::fs::read_to_string(&l.cert).unwrap(), "127.0.0.1").unwrap();
+        // Certificat forgé pour un vrai domaine avec la clé de la CA : refusé.
+        let faux = ensure_site_cert(&paths, &ca, "www.google.com").unwrap();
+        let e = verifier(std::fs::read_to_string(&faux.cert).unwrap(), "www.google.com").unwrap_err();
+        assert!(matches!(e, webpki::Error::NameConstraintViolation), "{e:?}");
     }
 }

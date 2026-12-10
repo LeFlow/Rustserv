@@ -1138,6 +1138,10 @@ async fn nginx_puis_apache_servent_php() {
         "<?php echo 'SITE ' . $_SERVER['HTTP_HOST'] . ' ' . ($_SERVER['REQUEST_URI'] ?? '') . ' ext=' . (extension_loaded('mbstring') ? 'mbstring' : 'non');",
     )
     .unwrap();
+    // Fichiers cachés (jamais servis) et /.well-known/ (servi).
+    std::fs::write(demo.join(".env"), "SECRET=1").unwrap();
+    std::fs::create_dir_all(demo.join(".well-known")).unwrap();
+    std::fs::write(demo.join(".well-known").join("ok.txt"), "OK").unwrap();
     // Réécriture façon WordPress/Laravel pour Apache.
     std::fs::write(
         demo.join(".htaccess"),
@@ -1184,6 +1188,24 @@ async fn nginx_puis_apache_servent_php() {
         println!("{serveur:?} demo.test/articles/42 → {code} {txt}");
         assert_eq!(code, 200);
         assert!(txt.contains("/articles/42"), "{txt}");
+
+        // DNS rebinding : un nom inconnu (site malveillant pointant vers 127.0.0.1) est refusé,
+        // Adminer compris ; les adresses IP restent acceptées (accès depuis un téléphone).
+        for chemin in ["/index.php", "/adminer/"] {
+            let (code, txt) = get(port, "evil.example", chemin).await;
+            println!("{serveur:?} evil.example{chemin} → {code}");
+            assert!(code == 421 || code == 403, "{serveur:?} {chemin} : {code} {txt}");
+            assert!(!txt.contains("ACCUEIL"));
+        }
+        assert_eq!(get(port, "127.0.0.1", "/index.php").await.0, 200);
+        // Fichiers cachés : refusés par le site et via http://localhost/demo/.
+        for (hote, chemin) in [("demo.test", "/.env"), ("localhost", "/demo/public/.env"), ("demo.test", "/.git/config")] {
+            let (code, txt) = get(port, hote, chemin).await;
+            println!("{serveur:?} {hote}{chemin} → {code}");
+            assert!((code == 403 || code == 404) && !txt.contains("SECRET"), "{serveur:?} {hote}{chemin} : {code}");
+        }
+        let (code, txt) = get(port, "demo.test", "/.well-known/ok.txt").await;
+        assert_eq!((code, txt.as_str()), (200, "OK"), "{serveur:?} .well-known");
 
         // Requêtes simultanées : le pool répartit la charge.
         let reqs = (0..16).map(|_| get(port, "demo.test", "/"));

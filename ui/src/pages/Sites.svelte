@@ -294,6 +294,7 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
       <div>
         <strong>🔒 {t("sites.https_actif")}</strong>
         <div class="muted petit">{t("sites.https_ca", { nom: ssl.ca?.nom ?? "" })}</div>
+        {#if ssl.ca && !ssl.ca.restreinte}<div class="avert petit">⚠ {t("sites.https_ancienne_ca")}</div>{/if}
       </div>
       <button class="danger" disabled={occupe.ssl} onclick={() => executer("ssl", async () => { await api.sslDisable(); return t("sites.https_desactive"); })}>{t("sites.https_desactiver")}</button>
     {:else}

@@ -53,6 +53,13 @@ http {
     }
 {% endfor %}
 
+{#- Fichiers cachés (.env, .git, .htpasswd…) : jamais servis (sites partagés ou accès réseau). #}
+{%- macro caches() %}
+        location ~ /\.(?!well-known/) {
+            deny all;
+        }
+{%- endmacro %}
+
 {%- macro php(upstream, server_dir) %}
         location ~ [^/]\.php(/|$) {
             fastcgi_split_path_info ^(.+?\.php)(/.*)$;
@@ -88,6 +95,14 @@ http {
         root "{{ www }}";
         index index.php index.html index.htm;
         autoindex on;
+
+        # Protection contre le « DNS rebinding » : un site Internet malveillant qui fait
+        # pointer son nom vers 127.0.0.1 ne doit pas lire les pages locales ni Adminer.
+        # Seuls localhost et les adresses IP (accès depuis un téléphone) sont acceptés.
+        if ($host !~* "^(localhost|127\.0\.0\.1|\[::1\]|[0-9.]+|\[[0-9a-f:.]+\])$") {
+            return 421;
+        }
+{{ caches() }}
 {%- if accueil_perso.fichier %}
 
         # Configuration personnalisée (etc/nginx/sites/_localhost.conf)
@@ -97,6 +112,7 @@ http {
 
         # http://localhost/{{ s.dir_name }}/ utilise le PHP du site ({{ s.php_version }})
         location ^~ /{{ s.dir_name }}/ {
+{{- caches() | indent(4) }}
 {{- php(s.upstream, server_dir) | indent(4) }}
         }
 {%- endfor %}
@@ -138,6 +154,7 @@ http {
         server_name {{ s.host }} *.{{ s.host }};
         root "{{ s.root }}";
         index index.php index.html index.htm;
+{{ caches() }}
         access_log "{{ logs }}/sites/{{ s.name }}-access.log";
         error_log "{{ logs }}/sites/{{ s.name }}-error.log" warn;
 {%- if s.perso.fichier %}

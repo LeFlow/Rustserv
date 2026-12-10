@@ -157,6 +157,7 @@
     "https_actif": "HTTPS enabled",
     "https_ca": "Authority: {nom}",
     "https_desactiver": "Disable HTTPS",
+    "https_ancienne_ca": "Your HTTPS authority predates a protection added since: if its key were stolen, it could be used to impersonate any website. Click “Disable HTTPS” then “Enable HTTPS” to replace it with an authority limited to your local sites.",
     "https_desactive": "HTTPS disabled and authority removed from Windows.",
     "wp_fix": "Fix addresses",
     "wp_fix_en_cours": "Fixing…",

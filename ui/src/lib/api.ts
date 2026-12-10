@@ -360,6 +360,8 @@ export interface CaInfo {
   cree_le: number;
   expire_le: number;
   empreinte: string;
+  /** Limitée aux domaines locaux (CA créées depuis l'audit de sécurité). */
+  restreinte: boolean;
 }
 
 export interface SslStatus {

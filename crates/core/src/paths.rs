@@ -87,7 +87,7 @@ pub fn slash(p: &Path) -> String {
 }
 
 /// Extensions jamais ouvertes par « Ouvrir » : l'application associée les **exécuterait**.
-const EXECUTABLES: &[&str] = &["exe", "com", "bat", "cmd", "ps1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msc", "lnk", "scr", "pif", "cpl", "hta", "reg", "jar"];
+const EXECUTABLES: &[&str] = &["exe", "com", "bat", "cmd", "ps1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msc", "lnk", "scr", "pif", "cpl", "hta", "reg", "jar", "url", "website", "application", "appref-ms", "settingcontent-ms", "psm1", "psd1", "msp", "mst", "msix", "msixbundle", "appx", "appxbundle", "appinstaller", "chm", "scf", "inf", "ws", "gadget", "xbap", "diagcab", "library-ms", "search-ms", "cab"];
 
 impl Paths {
     /// Vérifie qu'un chemin à ouvrir avec l'application Windows associée (php.ini, dossier

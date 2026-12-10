@@ -19,6 +19,10 @@ function adminer_object()
         {
             // Instance choisie dans l'URL (?server=… ou ?pgsql=…), sinon celle par défaut.
             $serveur = defined('Adminer\SERVER') && \Adminer\SERVER !== '' ? \Adminer\SERVER : '127.0.0.1:{{ port }}';
+            // Bases de ce PC uniquement : les identifiants root ne partent jamais ailleurs.
+            if (!preg_match('/^(127\.0\.0\.1|localhost)(:[0-9]{1,5})?$/', $serveur)) {
+                $serveur = '127.0.0.1:{{ port }}';
+            }
             $utilisateur = isset($_GET['pgsql']) ? 'postgres' : 'root';
             return [$serveur, $utilisateur, ''];
         }
