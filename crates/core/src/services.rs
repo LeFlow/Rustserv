@@ -51,6 +51,27 @@ struct SiteCtx {
     php_version: String,
     /// Certificat HTTPS (absent si le HTTPS n'est pas activé).
     cert: Option<CertCtx>,
+    /// Configuration personnalisée du site (voir [`crate::site_config`]).
+    perso: Perso,
+}
+
+/// Fichier de configuration personnalisée inclus dans un bloc serveur.
+#[derive(Debug, Serialize, Default)]
+struct Perso {
+    /// Chemin du fichier (vide : aucun).
+    fichier: String,
+    /// Le fichier définit son propre `location /` (nginx) : ne pas écrire le nôtre.
+    location_racine: bool,
+}
+
+impl Perso {
+    fn charger(paths: &Paths, serveur: WebServer, site: &str) -> Self {
+        let Some(p) = crate::site_config::existant(paths, serveur, site) else {
+            return Self::default();
+        };
+        let texte = std::fs::read_to_string(&p).unwrap_or_default();
+        Self { fichier: slash(&p), location_racine: crate::site_config::remplace_location_racine(&texte) }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -74,6 +95,9 @@ struct WebContext {
     tmp: String,
     http_port: u16,
     https_port: u16,
+    /// Préfixes d'adresse d'écoute (`127.0.0.1:`, `[::1]:`), ou `[""]` (toutes les
+    /// interfaces) si l'accès depuis le réseau est autorisé. Voir [`adresses_ecoute`].
+    listen: Vec<String>,
     upstreams: Vec<Upstream>,
     /// Upstream PHP du site par défaut (localhost) ; vide si PHP non installé.
     default_upstream: String,
@@ -83,6 +107,28 @@ struct WebContext {
     /// HTTPS actif (autorité locale créée).
     https: bool,
     localhost_cert: Option<CertCtx>,
+    /// Configuration personnalisée de la page d'accueil (localhost).
+    accueil_perso: Perso,
+}
+
+/// Adresses sur lesquelles nginx/Apache écoutent. Par défaut, uniquement la boucle locale :
+/// les sites (et donc leur code PHP) ne sont pas joignables depuis les autres appareils du
+/// réseau (Wi-Fi public…). `::1` n'est ajouté que si IPv6 est disponible, sinon le serveur
+/// web refuserait de démarrer.
+fn adresses_ecoute(acces_reseau: bool, ipv6: bool) -> Vec<String> {
+    if acces_reseau {
+        return vec![String::new()];
+    }
+    let mut v = vec!["127.0.0.1:".to_string()];
+    if ipv6 {
+        v.push("[::1]:".into());
+    }
+    v
+}
+
+/// IPv6 local utilisable (désactivé sur certains postes).
+fn platform_ipv6_local() -> bool {
+    std::net::TcpListener::bind("[::1]:0").is_ok()
 }
 
 pub struct Stack<'a> {
@@ -243,6 +289,7 @@ impl<'a> Stack<'a> {
             }
         };
         let localhost_cert = cert_pour("localhost")?;
+        let serveur = if server.package == "apache" { WebServer::Apache } else { WebServer::Nginx };
         let sites = sites::discover(self.paths, &self.settings.tld)?
             .into_iter()
             .filter_map(|s| {
@@ -251,7 +298,9 @@ impl<'a> Stack<'a> {
                     Ok(c) => c,
                     Err(e) => return Some(Err(e)),
                 };
+                let perso = Perso::charger(self.paths, serveur, &s.name);
                 Some(Ok(SiteCtx {
+                    perso,
                     cert,
                     dir_name: s.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                     dir: slash(&s.dir),
@@ -265,6 +314,7 @@ impl<'a> Stack<'a> {
             .collect::<Result<Vec<_>>>()?;
         let adminer_dir = self.prepare_adminer()?.map(|d| slash(&d)).unwrap_or_default();
         Ok(WebContext {
+            accueil_perso: Perso::charger(self.paths, serveur, crate::site_config::LOCALHOST),
             adminer_dir,
             https: localhost_cert.is_some(),
             localhost_cert,
@@ -274,6 +324,7 @@ impl<'a> Stack<'a> {
             tmp: slash(&self.paths.tmp()),
             http_port: self.settings.ports.http,
             https_port: self.settings.ports.https,
+            listen: adresses_ecoute(self.settings.acces_reseau, platform_ipv6_local()),
             upstreams,
             default_upstream: default.map(|p| upstream_name(&p.version)).unwrap_or_default(),
             sites,
@@ -900,5 +951,84 @@ mod tests {
         assert!(a.contains("SetHandler \"proxy:balancer://php_8_3_37/\""));
         assert!(a.contains("BalancerMember \"fcgi://127.0.0.1:9831\""));
         assert!(a.contains("ServerName blog.test"));
+    }
+
+    #[test]
+    fn ecoute_locale_par_defaut_et_reseau_sur_demande() {
+        assert_eq!(adresses_ecoute(false, true), ["127.0.0.1:", "[::1]:"]);
+        assert_eq!(adresses_ecoute(false, false), ["127.0.0.1:"], "sans IPv6, ::1 ferait échouer le démarrage");
+        assert_eq!(adresses_ecoute(true, true), [""]);
+
+        let t = tempfile::tempdir().unwrap();
+        let paths = Paths::new(t.path());
+        paths.ensure_layout().unwrap();
+        std::fs::create_dir_all(paths.www().join("blog")).unwrap();
+        let installed = vec![pkg("php", "8.3.37", t.path()), pkg("nginx", "1.30.7", t.path())];
+        let mut settings = Settings::default();
+        let rendu = |settings: &Settings| {
+            let st = Stack::new(&paths, settings, &installed);
+            let ctx = st.web_context(&installed[1]).unwrap();
+            (
+                templates::render(&paths, templates::NGINX_CONF, &ctx).unwrap(),
+                templates::render(&paths, templates::HTTPD_CONF, &ctx).unwrap(),
+            )
+        };
+
+        // Par défaut : boucle locale uniquement, aucune écoute sur toutes les interfaces.
+        let (n, a) = rendu(&settings);
+        assert!(n.contains("listen 127.0.0.1:80 default_server;"), "{n}");
+        assert!(n.contains("listen 127.0.0.1:80;"), "vhost de site");
+        assert!(!n.contains("listen 80"), "{n}");
+        assert!(a.contains("Listen 127.0.0.1:80\n") || a.contains("Listen 127.0.0.1:80\r\n"), "{a}");
+        assert!(!a.contains("Listen 80"), "{a}");
+
+        // Accès réseau autorisé : toutes les interfaces.
+        settings.acces_reseau = true;
+        let (n, a) = rendu(&settings);
+        assert!(n.contains("listen 80 default_server;") && n.contains("listen 80;"), "{n}");
+        assert!(!n.contains("127.0.0.1:80"));
+        assert!(a.contains("Listen 80"), "{a}");
+    }
+
+    #[test]
+    fn configuration_personnalisee_par_site() {
+        use crate::site_config::{chemin, LOCALHOST};
+        let t = tempfile::tempdir().unwrap();
+        let paths = Paths::new(t.path());
+        paths.ensure_layout().unwrap();
+        for s in ["blog", "boutique"] {
+            std::fs::create_dir_all(paths.www().join(s)).unwrap();
+        }
+        let installed = vec![pkg("php", "8.3.37", t.path()), pkg("nginx", "1.30.7", t.path()), pkg("apache", "2.4.71", t.path())];
+        let ecrire = |serveur, site: &str, texte: &str| {
+            let f = chemin(&paths, serveur, site).unwrap();
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(&f, texte).unwrap();
+            slash(&f)
+        };
+        // blog remplace « location / » (règles de cache) ; la page d'accueil ajoute une règle.
+        let f_blog = ecrire(WebServer::Nginx, "blog", "expires off;\nlocation / {\n    try_files $celeris_file $uri /index.php?$args;\n}\n");
+        let f_accueil = ecrire(WebServer::Nginx, LOCALHOST, "location /wordpress/ { try_files $uri /wordpress/index.php?$args; }\n");
+        let f_apache = ecrire(WebServer::Apache, "boutique", "Header set X-Test 1\n");
+
+        let settings = Settings::default();
+        let st = Stack::new(&paths, &settings, &installed);
+        let n = templates::render(&paths, templates::NGINX_CONF, st.web_context(&installed[1]).unwrap()).unwrap();
+        let bloc = |n: &str, site: &str| -> String {
+            let debut = n.find(&format!("# Site {site} ")).unwrap();
+            let fin = n[debut + 1..].find("# Site ").map(|i| debut + 1 + i).unwrap_or(n.len());
+            n[debut..fin].to_string()
+        };
+        let blog = bloc(&n, "blog");
+        assert!(blog.contains(&format!("include \"{f_blog}\";")), "{blog}");
+        assert!(!blog.contains("try_files $uri $uri/ /index.php?$query_string;"), "location / en double : {blog}");
+        let boutique = bloc(&n, "boutique");
+        assert!(!boutique.contains("etc/nginx/sites"), "pas de fichier nginx pour boutique");
+        assert!(boutique.contains("location / {"), "location standard conservé");
+        assert!(n[..n.find("# Site ").unwrap()].contains(&format!("include \"{f_accueil}\";")), "page d'accueil");
+
+        let a = templates::render(&paths, templates::HTTPD_CONF, st.web_context(&installed[2]).unwrap()).unwrap();
+        assert!(a.contains(&format!("Include \"{f_apache}\"")), "{a}");
+        assert!(!a.contains(&f_blog), "les fichiers nginx ne vont pas dans Apache");
     }
 }

@@ -214,7 +214,7 @@ fn wamp(root: &Path) -> Source {
     let php = std::fs::read_to_string(root.join("wampmanager.conf"))
         .ok()
         .and_then(|t| t.lines().find(|l| l.trim_start().starts_with("phpVersion")).map(String::from))
-        .and_then(|l| l.split('"').nth(1).map(|v| crate::catalog::version::branch(v)));
+        .and_then(|l| l.split('"').nth(1).map(crate::catalog::version::branch));
     Source { kind: SourceKind::Wamp, root: root.into(), serveurs, php }
 }
 

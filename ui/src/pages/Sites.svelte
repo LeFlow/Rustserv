@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { t, tErreur } from "../i18n";
-  import { api, nomMoteur, type BaseVersion, type HostsStatus, type PhpVersionView, type PlanPhp, type Rapport, type RapportConversion, type SiteView, type SslStatus } from "../lib/api";
+  import { api, nomMoteur, type BaseVersion, type HostsStatus, type PhpVersionView, type PlanPhp, type Rapport, type RapportConversion, type SiteConfig, type SiteView, type SslStatus } from "../lib/api";
   import LogoSite from "../components/LogoSite.svelte";
   import { nouveauTerminal } from "../lib/terminaux.svelte";
   import Import from "./Import.svelte";
@@ -183,6 +183,39 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
     https ? `https://${s.host}${suffixe(ports.https, 443)}/` : `http://${s.host}${suffixe(ports.http, 80)}/`;
   const aDeclarer = $derived((hosts?.manquants.length ?? 0) + (hosts?.en_trop.length ?? 0));
 
+  // ------------------------------------------------------------ configuration nginx / Apache
+  /** Nom réservé à la page d'accueil (http://localhost/). */
+  const LOCALHOST = "_localhost";
+  let config = $state<{ site: string; c: SiteConfig; texte: string; erreur: string | null; enCours: boolean } | null>(null);
+
+  async function ouvrirConfig(site: string) {
+    menuOuvert = null;
+    try {
+      const c = await api.siteConfigGet(site);
+      config = { site, c, texte: c.contenu, erreur: null, enCours: false };
+    } catch (e) {
+      erreur = tErreur(e);
+    }
+  }
+
+  async function enregistrerConfig() {
+    if (!config) return;
+    const cfg = config;
+    cfg.enCours = true;
+    cfg.erreur = null;
+    try {
+      await api.siteConfigSave(cfg.site, cfg.texte);
+      config = null;
+      info = t(cfg.texte.trim() ? "sites.config_ok" : "sites.config_retiree", { site: nomConfig(cfg.site) });
+    } catch (e) {
+      cfg.erreur = tErreur(e);
+    } finally {
+      cfg.enCours = false;
+    }
+  }
+
+  const nomConfig = (site: string) => (site === LOCALHOST ? "localhost" : site);
+
   function terminal(s: SiteView) {
     nouveauTerminal(s.name, `${s.name} (PHP ${s.php_version ?? "—"})`);
     allerAuTerminal();
@@ -192,6 +225,7 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
 <div class="barre">
   <button disabled={occupe.refresh} onclick={() => executer("refresh", async () => { await api.sitesRefresh(); return t("sites.actualise"); })}>⟳ {t("sites.actualiser")}</button>
   <button onclick={() => (importOuvert = true)}>⬇ {t("import.ouvrir")}</button>
+  <button title={t("sites.config_localhost_aide")} onclick={() => ouvrirConfig(LOCALHOST)}>⚙ {t("sites.config_localhost")}</button>
   <span class="muted petit">{t("sites.aide")}</span>
 </div>
 
@@ -323,6 +357,24 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
   </div>
 {/if}
 
+{#if config}
+  {@const cfg = config}
+  <!-- Configuration nginx / Apache personnalisée du site, validée par le serveur avant application. -->
+  <div class="voile" role="presentation" onclick={() => !cfg.enCours && (config = null)}>
+    <div class="dialogue carte config" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !cfg.enCours && (config = null)}>
+      <h3>{t("sites.config_titre", { site: nomConfig(cfg.site), serveur: cfg.c.serveur === "nginx" ? "nginx" : "Apache" })}</h3>
+      <p class="muted petit">{t(cfg.c.serveur === "nginx" ? "sites.config_aide_nginx" : "sites.config_aide_apache")}</p>
+      <textarea class="mono" spellcheck="false" bind:value={cfg.texte} placeholder={t(cfg.c.serveur === "nginx" ? "sites.config_exemple_nginx" : "sites.config_exemple_apache")}></textarea>
+      <p class="muted petit mono">{cfg.c.chemin}</p>
+      {#if cfg.erreur}<pre class="erreur">{cfg.erreur}</pre>{/if}
+      <div class="dialogue-boutons">
+        <button disabled={cfg.enCours} onclick={() => (config = null)}>{t("sites.annuler")}</button>
+        <button class="primaire" disabled={cfg.enCours} onclick={enregistrerConfig}>{cfg.enCours ? t("sites.config_verification") : t("sites.config_enregistrer")}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if confirmation}
   {@const c = confirmation}
   <!-- Confirmation avant migration. -->
@@ -414,6 +466,7 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
                   <button onclick={() => ouvrir(s.local_url)}>🖥 {s.local_url}</button>
                   <hr />
                   <button onclick={() => { menuOuvert = null; api.openPath(s.dir).catch((e) => (erreur = tErreur(e))); }}>📁 {t("sites.ouvrir_dossier")}</button>
+                  <button onclick={() => ouvrirConfig(s.name)}>⚙ {t("sites.config_menu")}</button>
                 </div>
               {/if}
             </div>
@@ -469,6 +522,9 @@ ${t("sites.php_echecs", { liste: echecs.join(" ; ") })}` : ok;
   .voile { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; }
   .dialogue { max-width: 520px; padding: 18px 20px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); }
   .dialogue h3 { margin: 0 0 10px; }
+  .dialogue.config { max-width: 820px; width: 90vw; }
+  .config textarea { width: 100%; box-sizing: border-box; min-height: 320px; resize: vertical; font-size: 12.5px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); tab-size: 4; }
+  .config pre.erreur { white-space: pre-wrap; max-height: 160px; overflow: auto; }
   .case { display: block; margin: 6px 0; }
   .verif { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
   .verif ul { margin: 4px 0; padding-left: 18px; }

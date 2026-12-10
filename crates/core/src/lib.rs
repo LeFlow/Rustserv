@@ -23,6 +23,7 @@ pub mod relocation;
 pub mod services;
 pub mod settings;
 pub mod sites;
+pub mod site_config;
 pub mod site_type;
 pub mod ssl;
 pub mod templates;

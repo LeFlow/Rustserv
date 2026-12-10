@@ -584,6 +584,7 @@ async fn importer_site(
 ///   **et** celle des constantes `WP_HOME`/`WP_SITEURL` si elles diffèrent ;
 /// - constantes `WP_HOME`/`WP_SITEURL` de wp-config.php (elles priment sur la base) ;
 /// - .htaccess d'une ancienne installation en sous-dossier.
+///
 /// Renvoie l'ancienne adresse (None si déjà à jour).
 #[allow(clippy::too_many_arguments)]
 async fn adapter_adresses(

@@ -4,7 +4,7 @@
 //! - `--port N`          écoute en TCP sur 127.0.0.1:N
 //! - `--exit-after-ms N` se termine avec le code 3 après N ms (simule un plantage)
 //! - `--event PREFIXE`   crée l'événement Windows « PREFIXE<pid> » et s'arrête
-//!                       proprement (code 0) quand il est déclenché
+//!   proprement (code 0) quand il est déclenché
 //! - `--spawn-child`     lance un sous-processus et affiche « ENFANT <pid> »
 //! - `--echo TEXTE`      écrit TEXTE sur la sortie standard au démarrage
 

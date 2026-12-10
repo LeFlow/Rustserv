@@ -54,9 +54,13 @@ http {
 
     # Page d'accueil : http://localhost/ liste les projets de www/
     server {
-        listen {{ http_port }} default_server;
+{%- for a in listen %}
+        listen {{ a }}{{ http_port }} default_server;
+{%- endfor %}
 {%- if https %}
-        listen {{ https_port }} ssl default_server;
+{%- for a in listen %}
+        listen {{ a }}{{ https_port }} ssl default_server;
+{%- endfor %}
         http2 on;
         ssl_certificate "{{ localhost_cert.cert }}";
         ssl_certificate_key "{{ localhost_cert.key }}";
@@ -65,6 +69,11 @@ http {
         root "{{ www }}";
         index index.php index.html index.htm;
         autoindex on;
+{%- if accueil_perso.fichier %}
+
+        # Configuration personnalisée (etc/nginx/sites/_localhost.conf)
+        include "{{ accueil_perso.fichier }}";
+{%- endif %}
 {%- for s in sites %}
 
         # http://localhost/{{ s.dir_name }}/ utilise le PHP du site ({{ s.php_version }})
@@ -96,9 +105,13 @@ http {
 {% for s in sites %}
     # Site {{ s.name }} (PHP {{ s.php_version }})
     server {
-        listen {{ http_port }};
+{%- for a in listen %}
+        listen {{ a }}{{ http_port }};
+{%- endfor %}
 {%- if s.cert %}
-        listen {{ https_port }} ssl;
+{%- for a in listen %}
+        listen {{ a }}{{ https_port }} ssl;
+{%- endfor %}
         http2 on;
         ssl_certificate "{{ s.cert.cert }}";
         ssl_certificate_key "{{ s.cert.key }}";
@@ -108,10 +121,17 @@ http {
         index index.php index.html index.htm;
         access_log "{{ logs }}/sites/{{ s.name }}-access.log";
         error_log "{{ logs }}/sites/{{ s.name }}-error.log" warn;
+{%- if s.perso.fichier %}
+
+        # Configuration personnalisée (etc/nginx/sites/{{ s.name }}.conf)
+        include "{{ s.perso.fichier }}";
+{%- endif %}
+{%- if not s.perso.location_racine %}
 
         location / {
             try_files $uri $uri/ /index.php?$query_string;
         }
+{%- endif %}
 {{ php(s.upstream, server_dir) }}
     }
 {% endfor %}

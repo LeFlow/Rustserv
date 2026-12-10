@@ -90,6 +90,8 @@
       <p class="apercu mono">www/monsite → monsite.{reglages.tld}</p>
       <p class="muted petit">{t(`parametres.tld_desc.${reglages.tld}`)}</p>
       <p class="muted petit">{t("parametres.tld_pourquoi")}</p>
+      <label class="case"><input type="checkbox" bind:checked={reglages.acces_reseau} /> {t("parametres.acces_reseau")}</label>
+      <p class="muted petit">{t(reglages.acces_reseau ? "parametres.acces_reseau_oui" : "parametres.acces_reseau_non")}</p>
     </fieldset>
 
     <div class="pied">
@@ -116,6 +118,7 @@
   input[type="number"], input[type="text"] { font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
   .petit { font-size: 12px; margin: 6px 0 0; }
   select { font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); min-width: 260px; margin-top: 4px; }
+  .case { margin-top: 12px; }
   .apercu { margin: 8px 0 0; color: var(--accent); }
   .pied { display: flex; gap: 12px; align-items: center; }
   .ok { color: var(--ok); }

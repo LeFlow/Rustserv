@@ -63,6 +63,20 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ catalog.json`.
 - php-cgi : `PHP_FCGI_MAX_REQUESTS=0`, PATH préfixé par le dossier PHP, `cgi.force_redirect=0`.
 - php.ini : créé une seule fois depuis php.ini-development, jamais écrasé ensuite.
 - Groupes UI (`orchestrator.rs`) : démarrer `web` démarre `php` ; arrêter `php` arrête `web`.
+- nginx/Apache écoutent sur **127.0.0.1 et [::1] seulement** (`adresses_ecoute`, variable `listen`
+  des gabarits) ; `[::1]` omis si IPv6 indisponible (sinon refus de démarrer). Réglage
+  `acces_reseau` (Paramètres) = toutes les interfaces, pour tester depuis un téléphone.
+
+## Configuration personnalisée par site (`site_config.rs`)
+
+- Équivalent des `sites-enabled` de Laragon : `etc/nginx/sites/<site>.conf` (inclus dans le
+  `server { }` du site) et `etc/apache/sites/<site>.conf` (`Include` dans ses `<VirtualHost>`) ;
+  `_localhost.conf` = page d'accueil. Un fichier par serveur ; jamais réécrit par Rustserv.
+- nginx refuse deux `location /` : si le fichier en contient un (`remplace_location_racine`),
+  le gabarit n'écrit pas le sien. Fichier vide ou commentaires seuls = ignoré.
+- `enregistrer` : écrit puis régénère + `nginx -t`/`httpd -t` ; erreur ⇒ ancien fichier remis,
+  `config.invalide` avec fichier:ligne. UI : menu « Ouvrir » d'un site → « Configuration du
+  serveur web », bouton « Configuration de localhost ». Test réel : `configuration_personnalisee_reelle`.
 
 ## PHP multi-versions (phase 2)
 
@@ -106,7 +120,8 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ catalog.json`.
 - **hosts** : `crates/helper` = lib (logique pure, sans dépendance, testée) + `rustserv-helper.exe`
   (`windows_subsystem`, lancé via `ShellExecuteExW` verbe `runas` → fenêtre UAC). Seul le bloc
   `# BEGIN Rustserv … # END Rustserv` est réécrit ; BOM/CRLF/entrées tierces conservés ;
-  copie `hosts.rustserv.bak`. Domaines acceptés uniquement en `.test .localhost .local .internal .lan`
+  copie `hosts.rustserv.bak`. BEGIN sans END (ou deux BEGIN) → refus (sinon les lignes suivantes
+  seraient effacées). Fichier non UTF-8 (ANSI) relu et réécrit octet pour octet. Domaines acceptés uniquement en `.test .localhost .local .internal .lan`
   (le helper élevé lit un fichier écrit par l'app : il ne doit jamais pouvoir détourner un vrai site).
   Erreurs du helper → `<demande>.err` (sortie d'un processus élevé illisible). UAC refusé → `admin.refuse`.
 - Le helper doit être à côté de `rustserv.exe` : `pnpm dev`/`pnpm build` le compilent d'abord.

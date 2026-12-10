@@ -56,6 +56,9 @@ pub struct Settings {
     pub versions: Versions,
     /// Nombre de processus php-cgi par version (1 à 10).
     pub php_pool_size: u8,
+    /// Sites accessibles depuis les autres appareils du réseau (téléphone, tablette…).
+    /// Faux par défaut : nginx/Apache n'écoutent que sur 127.0.0.1 et ::1.
+    pub acces_reseau: bool,
     /// Domaine des sites (`monsite.test`).
     pub tld: String,
     /// Fuseau horaire PHP par défaut (date.timezone).
@@ -79,6 +82,7 @@ impl Default for Settings {
             ports: Ports::default(),
             versions: Versions::default(),
             php_pool_size: 4,
+            acces_reseau: false,
             tld: "test".into(),
             timezone: "Europe/Paris".into(),
             site_php: BTreeMap::new(),

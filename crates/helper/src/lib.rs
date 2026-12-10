@@ -17,6 +17,9 @@ pub const END: &str = "# END Rustserv";
 /// Domaines de premier niveau autorisés : réservés, jamais attribués sur Internet.
 pub const TLD_AUTORISES: &[&str] = &["test", "localhost", "local", "internal", "lan"];
 
+/// Message d'erreur quand les balises du bloc ont été abîmées (fin effacée à la main…).
+const BLOC_INCOMPLET: &str = "bloc Rustserv incomplet dans le fichier hosts (ligne « # END Rustserv » manquante) : corrigez-le à la main";
+
 /// Nombre maximal de domaines dans le bloc (garde-fou).
 pub const MAX_DOMAINES: usize = 2000;
 
@@ -89,11 +92,17 @@ pub fn replace_block(text: &str, hosts: &[String]) -> Result<String, String> {
     let mut dans = false;
     for l in corps.lines() {
         match l.trim() {
+            // Deux débuts de bloc à la suite : fichier modifié à la main, on n'y touche pas.
+            t if t == BEGIN && dans => return Err(BLOC_INCOMPLET.into()),
             t if t == BEGIN => dans = true,
             t if t == END => dans = false,
             _ if dans => {}
             _ => garde.push(l),
         }
+    }
+    // Début sans fin : continuer supprimerait toutes les lignes suivantes (entrées tierces).
+    if dans {
+        return Err(BLOC_INCOMPLET.into());
     }
     while garde.last().is_some_and(|l| l.trim().is_empty()) {
         garde.pop();
@@ -122,18 +131,38 @@ pub fn replace_block(text: &str, hosts: &[String]) -> Result<String, String> {
 
 /// Lit la demande (un domaine par ligne) et met à jour le fichier hosts donné.
 /// Écrit d'abord une copie de sécurité `hosts.rustserv.bak`.
+/// Décode le fichier hosts sans rien perdre : UTF-8 s'il est valide, sinon octet par
+/// octet (Latin-1), ce qui préserve les commentaires accentués d'un fichier en ANSI.
+/// Renvoie aussi l'encodage détecté (`true` = UTF-8) pour réécrire à l'identique.
+fn decode(octets: &[u8]) -> (String, bool) {
+    match std::str::from_utf8(octets) {
+        Ok(s) => (s.to_owned(), true),
+        Err(_) => (octets.iter().map(|&b| char::from(b)).collect(), false),
+    }
+}
+
+/// Inverse de [`decode`]. Les lignes ajoutées sont ASCII : en mode octet, tout caractère
+/// vient du fichier d'origine et tient donc sur un octet.
+fn encode(texte: &str, utf8: bool) -> Vec<u8> {
+    if utf8 {
+        texte.as_bytes().to_vec()
+    } else {
+        texte.chars().map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?')).collect()
+    }
+}
+
 pub fn sync_hosts_file(hosts: &std::path::Path, request: &std::path::Path) -> Result<(), String> {
     let demande = std::fs::read_to_string(request).map_err(|e| format!("lecture de la demande : {e}"))?;
     let noms: Vec<String> = demande.lines().map(|l| l.trim().to_ascii_lowercase()).filter(|l| !l.is_empty()).collect();
     let actuel = std::fs::read(hosts).map_err(|e| format!("lecture du fichier hosts : {e}"))?;
-    let texte = String::from_utf8_lossy(&actuel).into_owned();
+    let (texte, utf8) = decode(&actuel);
     let nouveau = replace_block(&texte, &noms)?;
     if nouveau == texte {
         return Ok(());
     }
     let bak = hosts.with_file_name("hosts.rustserv.bak");
     std::fs::write(&bak, &actuel).map_err(|e| format!("copie de sécurité : {e}"))?;
-    std::fs::write(hosts, nouveau.as_bytes()).map_err(|e| format!("écriture du fichier hosts : {e}"))?;
+    std::fs::write(hosts, encode(&nouveau, utf8)).map_err(|e| format!("écriture du fichier hosts : {e}"))?;
     Ok(())
 }
 
@@ -174,6 +203,28 @@ mod tests {
     fn refuse_les_domaines_dangereux() {
         assert!(replace_block(EXISTANT, &["google.com".into()]).is_err());
         assert!(replace_block(EXISTANT, &["a.test\r\n1.2.3.4 banque.fr".into()]).is_err());
+    }
+
+    #[test]
+    fn refuse_un_bloc_sans_fin() {
+        // La ligne END a été effacée à la main : les entrées suivantes ne doivent pas disparaître.
+        let abime = format!("127.0.0.1 localhost\r\n{BEGIN}\r\n127.0.0.1\tdemo.test\r\n192.168.1.5 nas.lan\r\n");
+        assert!(replace_block(&abime, &["demo.test".into()]).is_err());
+        let double = format!("{BEGIN}\r\n127.0.0.1\tdemo.test\r\n{BEGIN}\r\n{END}\r\n");
+        assert!(replace_block(&double, &[]).is_err());
+    }
+
+    #[test]
+    fn conserve_un_fichier_ansi() {
+        // « é » en Windows-1252 (0xE9) : invalide en UTF-8, doit être réécrit tel quel.
+        let ansi = b"# R\xe9seau de l'entreprise\r\n10.0.0.2 intranet\r\n".to_vec();
+        let (texte, utf8) = decode(&ansi);
+        assert!(!utf8);
+        let v = replace_block(&texte, &["demo.test".into()]).unwrap();
+        let octets = encode(&v, utf8);
+        assert!(octets.starts_with(&ansi), "contenu d'origine conservé octet pour octet");
+        let (retour, _) = decode(&octets);
+        assert_eq!(encode(&replace_block(&retour, &[]).unwrap(), false), ansi);
     }
 
     #[test]

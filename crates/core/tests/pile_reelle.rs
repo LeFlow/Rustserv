@@ -365,6 +365,73 @@ async fn https_nginx_et_apache() {
     orch.supervisor().stop_all().await;
 }
 
+/// Configuration personnalisée d'un site (etc/<serveur>/sites/<site>.conf) : incluse,
+/// `location /` remplacé, contenu invalide refusé avec retour à l'ancien fichier.
+#[tokio::test]
+#[ignore]
+async fn configuration_personnalisee_reelle() {
+    use rustserv_core::orchestrator::{Group, Orchestrator};
+    use rustserv_core::site_config;
+    let root = racine().with_file_name("pile-https");
+    let paths = Paths::new(&root);
+    paths.ensure_layout().unwrap();
+    let cat = Catalog::embedded().unwrap();
+    let inst = Installer::new(paths.clone()).unwrap();
+    for (id, b) in [("nginx", None), ("apache", None), ("php", Some("8.3"))] {
+        installe(&inst, &cat, id, b).await;
+    }
+    let site = paths.www().join("demo");
+    std::fs::create_dir_all(&site).unwrap();
+    std::fs::write(site.join("index.php"), "<?php echo 'php';").unwrap();
+    let mut settings = Settings::default();
+    settings.ports.http = libre();
+    settings.ports.https = libre();
+    let http = settings.ports.http;
+    let orch = Orchestrator::new(paths.clone(), Supervisor::new().unwrap());
+    let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+
+    let essais = [
+        // nginx : propre « location / » (sinon « duplicate location ») + en-tête.
+        (WebServer::Nginx, "add_header X-Perso nginx always;\nlocation / {\n    return 200 \"perso\";\n}\n", "directive_inconnue on;\n"),
+        (WebServer::Apache, "Header always set X-Perso apache\nRedirectMatch 302 ^/ancien$ /nouveau\n", "DirectiveInconnue on\n"),
+    ];
+    for (serveur, valide, invalide) in essais {
+        settings.web_server = serveur;
+        let installed = inst.installed().unwrap();
+        let stack = Stack::new(&paths, &settings, &installed);
+        let f = site_config::enregistrer(&stack, "demo", valide).unwrap_or_else(|e| panic!("{serveur:?} : {e}\n{}", e.params()));
+        orch.start(Group::Web, &settings, &installed).await.unwrap_or_else(|e| panic!("{serveur:?} : {e}\n{}", e.params()));
+
+        let r = client.get(format!("http://127.0.0.1:{http}/ancien")).header("Host", "demo.test").send().await.unwrap();
+        let entete = r.headers().get("x-perso").map(|v| v.to_str().unwrap().to_string());
+        let (code, lieu) = (r.status().as_u16(), r.headers().get("location").map(|v| v.to_str().unwrap().to_string()));
+        let corps = r.text().await.unwrap();
+        println!("{serveur:?} /ancien → {code} X-Perso={entete:?} Location={lieu:?} « {corps} »");
+        assert_eq!(entete.as_deref(), Some(if serveur == WebServer::Nginx { "nginx" } else { "apache" }));
+        match serveur {
+            WebServer::Nginx => assert_eq!((code, corps.as_str()), (200, "perso")),
+            WebServer::Apache => assert!(code == 302 && lieu.unwrap().ends_with("/nouveau")),
+        }
+
+        // Contenu invalide : refusé par le serveur, ancien fichier remis, site toujours servi.
+        let e = site_config::enregistrer(&stack, "demo", invalide).unwrap_err();
+        println!("{serveur:?} invalide → {} : {}", e.code(), e.params());
+        assert_eq!(e.code(), "config.invalide");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), valide, "ancien fichier restauré");
+        orch.apply(&settings, &installed).await.unwrap();
+        let r = client.get(format!("http://127.0.0.1:{http}/ancien")).header("Host", "demo.test").send().await.unwrap();
+        assert!(r.headers().contains_key("x-perso"), "configuration valide toujours appliquée");
+
+        // Contenu vide : retour à la configuration standard.
+        site_config::enregistrer(&stack, "demo", "").unwrap();
+        assert!(!f.exists());
+        orch.apply(&settings, &installed).await.unwrap();
+        assert_eq!(get(http, "demo.test", "/").await, (200, "php".to_string()));
+        orch.stop(Group::Php).await.unwrap();
+    }
+    orch.supervisor().stop_all().await;
+}
+
 /// Phase 4 : terminal intégré (vrai PowerShell via ConPTY) avec le PHP du site.
 #[tokio::test]
 #[ignore]

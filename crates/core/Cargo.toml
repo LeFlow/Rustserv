@@ -1,6 +1,6 @@
 [package]
 name = "rustserv-core"
-description = "Noyau de Rustserv : processus, catalogue, configs, PHP. IndÃ©pendant de Tauri."
+description = "Noyau de Rustserv : processus, catalogue, configs, PHP. Indépendant de Tauri."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -115,6 +115,7 @@ pub async fn install_test_framework(
 }
 
 /// Lance des tests ou un script sur les versions de PHP demandées (versions complètes).
+#[allow(clippy::too_many_arguments)]
 pub async fn run_tests(
     paths: &Paths,
     settings: &Settings,

@@ -2,6 +2,8 @@
 
 use crate::state::AppState;
 use rustserv_core::hosts::{self, HostsStatus};
+use rustserv_core::services::Stack;
+use rustserv_core::site_config;
 use rustserv_core::ssl::{self, SslStatus};
 use rustserv_core::{platform, Error, Result};
 use serde::Serialize;
@@ -41,6 +43,39 @@ pub async fn hosts_sync(state: State<'_, AppState>) -> Result<HostsStatus> {
 #[tauri::command]
 pub async fn sites_refresh(state: State<'_, AppState>) -> Result<()> {
     appliquer(&state).await
+}
+
+// ---------------------------------------------------------------- configuration personnalisée
+
+/// Configuration personnalisée d'un site (ou de localhost : `_localhost`).
+#[derive(Serialize)]
+pub struct SiteConfig {
+    /// Serveur web concerné (« nginx » / « apache ») : chacun a son propre fichier.
+    serveur: rustserv_core::settings::WebServer,
+    chemin: String,
+    contenu: String,
+}
+
+#[tauri::command]
+pub fn site_config_get(state: State<'_, AppState>, site: String) -> Result<SiteConfig> {
+    let serveur = state.settings().web_server;
+    let chemin = site_config::chemin(&state.paths, serveur, &site)?;
+    let contenu = site_config::lire(&state.paths, serveur, &site)?;
+    Ok(SiteConfig { serveur, chemin: chemin.display().to_string(), contenu })
+}
+
+/// Enregistre après validation par le serveur web (`nginx -t` / `httpd -t`) : en cas
+/// d'erreur, l'ancien fichier est remis et l'erreur du serveur renvoyée. Puis le serveur
+/// web est redémarré s'il tournait. Contenu vide = retour à la configuration standard.
+#[tauri::command]
+pub async fn site_config_save(state: State<'_, AppState>, site: String, contenu: String) -> Result<()> {
+    let (paths, settings) = (state.paths.clone(), state.settings());
+    let installed = state.installer.installed()?;
+    let inst = installed.clone();
+    tauri::async_runtime::spawn_blocking(move || site_config::enregistrer(&Stack::new(&paths, &settings, &inst), &site, &contenu))
+        .await
+        .map_err(interne)??;
+    state.orchestrator.apply(&state.settings(), &installed).await
 }
 
 // ---------------------------------------------------------------- HTTPS

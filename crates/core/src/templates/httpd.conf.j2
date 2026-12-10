@@ -4,10 +4,12 @@
 # ------------------------------------------------------------------
 Define SRVROOT "{{ server_dir }}"
 ServerRoot "{{ server_dir }}"
-Listen {{ http_port }}
+{%- for a in listen %}
+Listen {{ a }}{{ http_port }}
 {%- if https %}
-Listen {{ https_port }}
+Listen {{ a }}{{ https_port }}
 {%- endif %}
+{%- endfor %}
 
 LoadModule access_compat_module modules/mod_access_compat.so
 LoadModule actions_module modules/mod_actions.so
@@ -93,6 +95,14 @@ ProxyFCGISetEnvIf "true" SCRIPT_FILENAME "%{DOCUMENT_ROOT}%{reqenv:SCRIPT_NAME}"
 </Proxy>
 {% endfor %}
 
+{#- Configuration personnalisée (etc/apache/sites/<site>.conf), jamais réécrite. #}
+{%- macro perso(p) %}
+{%- if p.fichier %}
+    # Configuration personnalisée
+    Include "{{ p.fichier }}"
+{%- endif %}
+{%- endmacro %}
+
 {#- Contenu commun aux vhosts HTTP et HTTPS. #}
 {%- macro accueil() %}
     ServerName localhost
@@ -128,6 +138,7 @@ ProxyFCGISetEnvIf "true" SCRIPT_FILENAME "%{DOCUMENT_ROOT}%{reqenv:SCRIPT_NAME}"
         ProxyFCGISetEnvIf "true" SCRIPT_FILENAME "{{ adminer_dir }}/index.php"
     </Directory>
 {%- endif %}
+{{- perso(accueil_perso) }}
 {%- endmacro %}
 
 {%- macro site(s) %}
@@ -144,6 +155,7 @@ ProxyFCGISetEnvIf "true" SCRIPT_FILENAME "%{DOCUMENT_ROOT}%{reqenv:SCRIPT_NAME}"
     <FilesMatch "\.php$">
         SetHandler "proxy:balancer://{{ s.upstream }}/"
     </FilesMatch>
+{{- perso(s.perso) }}
 {%- endmacro %}
 
 {%- macro tls(c) %}

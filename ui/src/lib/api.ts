@@ -103,6 +103,8 @@ export interface Settings {
   ports: { http: number; https: number; mariadb: number; mysql: number; postgresql: number };
   versions: { nginx: string | null; apache: string | null; mariadb: string | null; mysql: string | null; postgresql: string | null; php: string | null };
   php_pool_size: number;
+  /** Sites accessibles depuis les autres appareils du réseau (sinon : ce PC uniquement). */
+  acces_reseau: boolean;
   tld: string;
   timezone: string;
 }
@@ -144,6 +146,13 @@ export interface PhpView {
 export interface MigrationReport {
   ini_repris: boolean;
   dll_copiees: string[];
+}
+
+/** Configuration personnalisée d'un site (etc/<serveur>/sites/<site>.conf). */
+export interface SiteConfig {
+  serveur: "nginx" | "apache";
+  chemin: string;
+  contenu: string;
 }
 
 export interface SiteView {
@@ -416,6 +425,9 @@ export const api = {
   phpCheckUpdates: () => invoke<string[]>("php_check_updates"),
   phpUpgrade: (branch: string, keepOld: boolean) => invoke<MigrationReport>("php_upgrade", { branch, keepOld }),
   sitesList: () => invoke<SiteView[]>("sites_list"),
+  /** `site` = nom du site, ou `_localhost` pour la page d'accueil. */
+  siteConfigGet: (site: string) => invoke<SiteConfig>("site_config_get", { site }),
+  siteConfigSave: (site: string, contenu: string) => invoke<void>("site_config_save", { site, contenu }),
   siteSetPhp: (site: string, branch: string | null) => invoke<void>("site_set_php", { site, branch }),
   sitePhpPlan: (site: string, branche: string | null) => invoke<PlanPhp>("site_php_plan", { site, branche }),
 
