@@ -8,6 +8,7 @@
 //! | composer | getcomposer.org/versions                 | publiée (.sha256sum)             |
 //! | adminer  | GitHub (vrana/adminer)                   | publiée (digest GitHub)          |
 //! | wp-cli   | GitHub (wp-cli/wp-cli)                   | publiée (digest GitHub)          |
+//! | mailpit  | GitHub (axllent/mailpit)                 | publiée (digest GitHub)          |
 //! | nginx    | nginx.org/en/download.html               | **calculée** au téléchargement   |
 //!
 //! Chaque source est indépendante : une source indisponible n'empêche pas les autres.
@@ -162,19 +163,25 @@ async fn wp_cli(client: &reqwest::Client) -> Result<Vec<Release>> {
     Ok(vec![r])
 }
 
+async fn mailpit(client: &reqwest::Client) -> Result<Vec<Release>> {
+    let (v, url, sha) = github(client, "axllent/mailpit", |n, _| n == "mailpit-windows-amd64.zip").await?;
+    Ok(vec![release(&v, url, sha)])
+}
+
 /// Interroge toutes les sources (en parallèle).
 pub async fn fetch_all(client: &reqwest::Client) -> Trouvailles {
-    let (php, ng, ap, ma, co, ad, wp) = tokio::join!(
+    let (php, ng, ap, ma, co, ad, wp, mp) = tokio::join!(
         php_remote::fetch(client),
         nginx(client),
         apache(client),
         mariadb(client),
         composer(client),
         adminer(client),
-        wp_cli(client)
+        wp_cli(client),
+        mailpit(client)
     );
     let mut t = Trouvailles::default();
-    for (id, res) in [("php", php), ("nginx", ng), ("apache", ap), ("mariadb", ma), ("composer", co), ("adminer", ad), ("wp-cli", wp)] {
+    for (id, res) in [("php", php), ("nginx", ng), ("apache", ap), ("mariadb", ma), ("composer", co), ("adminer", ad), ("wp-cli", wp), ("mailpit", mp)] {
         match res {
             Ok(v) => t.releases.extend(v.into_iter().map(|r| (id.to_string(), r))),
             Err(e) => {

@@ -20,6 +20,7 @@ use std::time::Duration;
 pub const NGINX: &str = "nginx";
 pub const APACHE: &str = "apache";
 pub const MARIADB: &str = "mariadb";
+pub const MAILPIT: &str = "mailpit";
 pub const MYSQL: &str = "mysql";
 pub const POSTGRESQL: &str = "postgresql";
 
@@ -382,6 +383,36 @@ impl<'a> Stack<'a> {
         s.ports = self.web_ports()?;
         s.stop = StopStrategy::Command { program: exe, args: [base, vec!["-s".into(), "quit".into()]].concat() };
         s.stop_timeout = Duration::from_secs(5);
+        Ok(s)
+    }
+
+    /// Mailpit : capture les e-mails envoyés par PHP (SMTP local) et les affiche dans une
+    /// page web. Écoute uniquement sur 127.0.0.1 ; messages gardés dans `data/mailpit/`.
+    /// Toute authentification SMTP est acceptée (une application réglée avec un identifiant
+    /// SMTP fonctionne sans modification).
+    pub fn mailpit(&self) -> Result<ServiceSpec> {
+        let pkg = self.pick(MAILPIT, None)?;
+        let data = self.paths.data().join("mailpit");
+        mkdir(&data)?;
+        let p = &self.settings.ports;
+        let exe = pkg.path.join(platform::exe_name("mailpit"));
+        let mut s = ServiceSpec::new(MAILPIT, &exe, self.paths.logs().join("mailpit.log"));
+        s.args = vec![
+            "--listen".into(),
+            format!("127.0.0.1:{}", p.mail_web),
+            "--smtp".into(),
+            format!("127.0.0.1:{}", p.smtp),
+            "--database".into(),
+            slash(&data.join("mailpit.db")),
+            "--smtp-auth-accept-any".into(),
+            "--smtp-auth-allow-insecure".into(),
+            // Pas de recherche DNS inverse des clients (lenteurs sous Windows).
+            "--smtp-disable-rdns".into(),
+            // Pas de vérification de version en ligne ni de statistiques.
+            "--disable-version-check".into(),
+        ];
+        s.cwd = pkg.path.clone();
+        s.ports = vec![p.smtp, p.mail_web];
         Ok(s)
     }
 

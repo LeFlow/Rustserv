@@ -273,7 +273,7 @@ impl Catalog {
     /// Enregistre le catalogue (JSON indenté).
     pub fn save(&self, path: &Path) -> Result<()> {
         let json = serde_json::to_string_pretty(self).map_err(|e| Error::Interne(e.to_string()))?;
-        std::fs::write(path, json).map_err(|e| Error::fichier(path, e))
+        crate::fichiers::ecrire_atomique(path, json.as_bytes()).map_err(|e| Error::fichier(path, e))
     }
 
     /// Version la plus récente d'un paquet, éventuellement limitée à une branche.

@@ -41,6 +41,13 @@ pub fn ensure_php_ini(paths: &Paths, php_dir: &Path, version: &str, settings: &S
     }
     let dest = php_ini_path(paths, version);
     if dest.exists() {
+        // php.ini jamais réécrit… sauf le réglage d'envoi des e-mails, s'il vise encore ce PC.
+        let texte = std::fs::read_to_string(&dest).map_err(|e| Error::fichier(&dest, e))?;
+        let mut ini = IniFile::parse(&texte);
+        if configurer_mail(&mut ini, settings) {
+            crate::fichiers::ecrire_atomique(&dest, ini.to_text().as_bytes()).map_err(|e| Error::fichier(&dest, e))?;
+            tracing::info!(version, port = settings.ports.smtp, "php.ini : e-mails envoyés à Mailpit");
+        }
         return Ok(dest);
     }
     let source = ["php.ini-development", "php.ini-production"].iter().map(|f| php_dir.join(f)).find(|p| p.is_file());
@@ -75,6 +82,7 @@ fn configure(ini: &mut IniFile, paths: &Paths, php_dir: &Path, version: &str, se
     // php-cgi derrière nginx/Apache en FastCGI : pas de REDIRECT_STATUS.
     ini.set("cgi.force_redirect", "0");
     ini.set("cgi.fix_pathinfo", "1");
+    configurer_mail(ini, settings);
 
     for name in EXTENSIONS_PAR_DEFAUT {
         // PHP 7.4 nomme encore gd « gd2 ».
@@ -85,9 +93,53 @@ fn configure(ini: &mut IniFile, paths: &Paths, php_dir: &Path, version: &str, se
     }
 }
 
+/// Fait envoyer la fonction `mail()` de PHP à Mailpit (SMTP local, `settings.ports.smtp`).
+/// Sous Windows, `mail()` parle directement SMTP à `SMTP`:`smtp_port` (défaut : localhost:25,
+/// où rien n'écoute : les e-mails sont perdus). Un serveur SMTP **distant** réglé à la main
+/// n'est jamais remplacé. Renvoie `true` si le fichier a changé.
+pub fn configurer_mail(ini: &mut IniFile, settings: &Settings) -> bool {
+    let hote = ini.get("SMTP").map(|h| h.trim_matches('"').to_ascii_lowercase());
+    let local = hote.as_deref().is_none_or(|h| h.is_empty() || h == "localhost" || h == "127.0.0.1");
+    if !local {
+        return false;
+    }
+    let port = settings.ports.smtp.to_string();
+    if hote.as_deref() == Some("127.0.0.1") && ini.get("smtp_port").as_deref() == Some(port.as_str()) {
+        return false;
+    }
+    ini.set("SMTP", "127.0.0.1");
+    ini.set("smtp_port", &port);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mail_vers_mailpit_sans_toucher_un_smtp_distant() {
+        let s = Settings::default();
+        let mut ini = IniFile::parse("[mail function]
+SMTP = localhost
+smtp_port = 25
+");
+        assert!(configurer_mail(&mut ini, &s));
+        assert_eq!(ini.get("SMTP").as_deref(), Some("127.0.0.1"));
+        assert_eq!(ini.get("smtp_port").as_deref(), Some("1025"));
+        assert!(!configurer_mail(&mut ini, &s), "déjà réglé : rien à écrire");
+        // Port Mailpit modifié dans les réglages : suivi.
+        let mut s2 = s.clone();
+        s2.ports.smtp = 2525;
+        assert!(configurer_mail(&mut ini, &s2));
+        assert_eq!(ini.get("smtp_port").as_deref(), Some("2525"));
+        // Serveur SMTP réel configuré à la main : conservé.
+        let mut reel = IniFile::parse("[mail function]
+SMTP = smtp.example.org
+smtp_port = 587
+");
+        assert!(!configurer_mail(&mut reel, &s));
+        assert_eq!(reel.get("SMTP").as_deref(), Some("smtp.example.org"));
+    }
 
     #[test]
     fn ports_par_version() {
@@ -141,9 +193,12 @@ mod tests {
         let pos = |n: &str| ini.lines().iter().position(|l| l == &format!("extension={n}")).unwrap();
         assert!(pos("mbstring") < pos("exif"));
 
-        // Un php.ini existant n'est jamais écrasé.
+        // Un php.ini existant n'est jamais écrasé : seul l'envoi des e-mails vers Mailpit est ajouté.
         std::fs::write(&f, "perso = 1\n").unwrap();
         ensure_php_ini(&paths, &php, "8.3.37", &Settings::default()).unwrap();
-        assert_eq!(std::fs::read_to_string(&f).unwrap(), "perso = 1\n");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "perso = 1\nSMTP = 127.0.0.1\nsmtp_port = 1025\n");
+        std::fs::write(&f, "perso = 1\nSMTP = smtp.example.org\n").unwrap();
+        ensure_php_ini(&paths, &php, "8.3.37", &Settings::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "perso = 1\nSMTP = smtp.example.org\n");
     }
 }

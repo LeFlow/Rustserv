@@ -96,9 +96,8 @@ pub async fn php_profile_apply(app: AppHandle, state: State<'_, AppState>, versi
 /// (ex. php.ini dans l'éditeur de texte).
 #[tauri::command]
 pub fn open_path(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<()> {
-    let p = std::path::PathBuf::from(&path);
-    if !p.starts_with(state.paths.root()) {
-        return Err(Error::Interne(format!("chemin hors du dossier Rustserv : {path}")));
+    if state.paths.chemin_ouvrable(std::path::Path::new(&path)).is_none() {
+        return Err(Error::Interne(format!("ouverture refusée (hors du dossier Rustserv ou programme) : {path}")));
     }
     app.opener().open_path(path, None::<&str>).map_err(|e| Error::Interne(e.to_string()))
 }

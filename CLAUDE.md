@@ -78,6 +78,28 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ catalog.json`.
   `config.invalide` avec fichier:ligne. UI : menu « Ouvrir » d'un site → « Configuration du
   serveur web », bouton « Configuration de localhost ». Test réel : `configuration_personnalisee_reelle`.
 
+## Mailpit (e-mails de test)
+
+- Paquet catalogue `mailpit` (zip GitHub, SHA256 = digest ; mises à jour via `remote::mailpit`).
+  Service `mailpit` (groupe `mail`, carte Services toujours affichée) : `--listen 127.0.0.1:<mail_web>`
+  `--smtp 127.0.0.1:<smtp>` (réglages 8025 / 1025), base `data/mailpit/mailpit.db`,
+  `--smtp-auth-accept-any --smtp-auth-allow-insecure --smtp-disable-rdns --disable-version-check`.
+  Arrêt : kill. « Tout démarrer » le lance s'il est installé.
+- PHP Windows : `mail()` parle SMTP à `SMTP`:`smtp_port`. `php::configurer_mail` règle
+  `SMTP=127.0.0.1` + `smtp_port` à chaque `ensure_php_ini` (seule exception au « php.ini jamais
+  réécrit »), **sauf** si SMTP vise un serveur distant réglé à la main. Test réel :
+  `mailpit_recoit_les_mails_de_php`.
+
+## Robustesse
+
+- `fichiers::ecrire_atomique` (fichier .tmp + sync + rename) pour rustserv.json, catalog.json et
+  le php.ini. Fichier illisible au démarrage → `mettre_de_cote` (`<nom>.illisible-<secondes>`) avant
+  repli sur les défauts : le prochain enregistrement n'efface plus les choix par site.
+- `open_path` → `Paths::chemin_ouvrable` : chemin **résolu** (canonicalize) dans la racine, programmes
+  (.exe, .bat, .ps1, .lnk…) refusés. CSP stricte en build (`devCsp: null` en dev).
+- Journaux : `logs::rotate` (> 10 Mo → `.1`…`.3`) à chaque démarrage de groupe, `logs/sites/` compris ;
+  `rustserv.log.<date>` : 14 derniers gardés.
+
 ## PHP multi-versions (phase 2)
 
 - Les choix se font par **branche** (« 8.3 ») : `settings.versions.php` (défaut), `settings.site_php`

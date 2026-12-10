@@ -135,6 +135,8 @@ fn main() {
 /// Journaux : fichier `logs/rustserv.log` (rotation quotidienne) + console en dev.
 fn init_logs(paths: &Paths) -> tracing_appender::non_blocking::WorkerGuard {
     use tracing_subscriber::{fmt, prelude::*, EnvFilter};
+    // Un fichier par jour : on garde les 14 derniers.
+    rustserv_core::process::logs::purge_quotidiens(&paths.logs(), "rustserv.log.", 14);
     let file = tracing_appender::rolling::daily(paths.logs(), "rustserv.log");
     let (writer, guard) = tracing_appender::non_blocking(file);
     let filter = EnvFilter::try_from_env("RUSTSERV_LOG").unwrap_or_else(|_| EnvFilter::new("info"));

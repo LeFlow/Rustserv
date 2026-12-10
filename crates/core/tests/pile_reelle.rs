@@ -365,6 +365,53 @@ async fn https_nginx_et_apache() {
     orch.supervisor().stop_all().await;
 }
 
+/// Mailpit : installation depuis le catalogue, démarrage, `mail()` de PHP (php.ini réglé
+/// automatiquement) → e-mail visible dans l'API de Mailpit, puis arrêt.
+#[tokio::test]
+#[ignore]
+async fn mailpit_recoit_les_mails_de_php() {
+    use rustserv_core::orchestrator::{Group, Orchestrator};
+    let root = racine().with_file_name("pile-https");
+    let paths = Paths::new(&root);
+    paths.ensure_layout().unwrap();
+    let cat = Catalog::embedded().unwrap();
+    let inst = Installer::new(paths.clone()).unwrap();
+    for (id, b) in [("php", Some("8.3")), ("mailpit", None)] {
+        installe(&inst, &cat, id, b).await;
+    }
+    let mut settings = Settings::default();
+    settings.ports.smtp = libre();
+    settings.ports.mail_web = libre();
+    let installed = inst.installed().unwrap();
+    let orch = Orchestrator::new(paths.clone(), Supervisor::new().unwrap());
+    orch.start(Group::Mail, &settings, &installed).await.unwrap_or_else(|e| panic!("{e}\n{}", e.params()));
+
+    // php.ini existant : SMTP réglé vers Mailpit au démarrage de PHP (ensure_php_ini).
+    let php = installed.iter().find(|p| p.package == "php" && p.version.starts_with("8.3")).unwrap();
+    let ini = rustserv_core::php::ensure_php_ini(&paths, &php.path, &php.version, &settings).unwrap();
+    let sujet = format!("Test Rustserv {}", std::process::id());
+    let out = std::process::Command::new(php.path.join("php.exe"))
+        .arg("-c")
+        .arg(&ini)
+        .arg("-r")
+        .arg(format!("var_export(mail('client@exemple.test', '{sujet}', 'Bonjour', 'From: site@demo.test'));"))
+        .output()
+        .unwrap();
+    let sortie = String::from_utf8_lossy(&out.stdout);
+    println!("mail() → {sortie} {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(sortie.trim(), "true");
+
+    let api = format!("http://127.0.0.1:{}/api/v1/messages", settings.ports.mail_web);
+    let j: serde_json::Value = reqwest::Client::builder().no_proxy().build().unwrap().get(&api).send().await.unwrap().json().await.unwrap();
+    let sujets: Vec<&str> = j["messages"].as_array().unwrap().iter().filter_map(|m| m["Subject"].as_str()).collect();
+    println!("Mailpit : {} message(s), dont « {sujet} »", sujets.len());
+    assert!(sujets.contains(&sujet.as_str()), "{j}");
+
+    orch.stop(Group::Mail).await.unwrap();
+    assert!(!ports::is_listening(settings.ports.mail_web));
+    orch.supervisor().stop_all().await;
+}
+
 /// Configuration personnalisée d'un site (etc/<serveur>/sites/<site>.conf) : incluse,
 /// `location /` remplacé, contenu invalide refusé avec retour à l'ancien fichier.
 #[tokio::test]

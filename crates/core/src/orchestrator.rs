@@ -14,7 +14,7 @@ use crate::php::{self, pool_ports, MigrationReport};
 use std::sync::atomic::AtomicBool;
 use crate::process::{ServiceSpec, ServiceState, StatusEvent, Supervisor};
 use crate::db::Moteur;
-use crate::services::{Stack, APACHE, NGINX};
+use crate::services::{Stack, APACHE, MAILPIT, NGINX};
 use crate::settings::{Settings, WebServer};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -27,10 +27,12 @@ pub enum Group {
     Mariadb,
     Mysql,
     Postgresql,
+    /// Mailpit (capture des e-mails).
+    Mail,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [Group::Web, Group::Php, Group::Mariadb, Group::Mysql, Group::Postgresql];
+    pub const ALL: [Group; 6] = [Group::Web, Group::Php, Group::Mariadb, Group::Mysql, Group::Postgresql, Group::Mail];
     pub const BASES: [Group; 3] = [Group::Mariadb, Group::Mysql, Group::Postgresql];
 
     /// Moteur de bases de données du groupe (None pour web et php).
@@ -121,6 +123,11 @@ impl Orchestrator {
 
     /// Démarre un groupe (et ses dépendances : PHP avant le serveur web).
     pub async fn start(&self, group: Group, settings: &Settings, installed: &[InstalledPackage]) -> Result<()> {
+        // Journaux trop gros archivés avant (re)démarrage, tant qu'ils ne sont pas ouverts.
+        let archives = crate::process::logs::rotate(&self.paths.logs(), crate::process::logs::TAILLE_MAX, crate::process::logs::ARCHIVES);
+        if !archives.is_empty() {
+            tracing::info!(?archives, "journaux archivés");
+        }
         match group {
             Group::Php => {
                 let specs = self
@@ -149,6 +156,10 @@ impl Orchestrator {
                 let m = group.moteur().unwrap();
                 let specs = self.build(settings, installed, move |st| st.db_specs(m)).await?;
                 self.start_specs(specs).await
+            }
+            Group::Mail => {
+                let spec = self.build(settings, installed, |st| Ok(vec![st.mailpit()?])).await?;
+                self.start_specs(spec).await
             }
         }
     }
@@ -179,6 +190,7 @@ impl Orchestrator {
                 let m = group.moteur().unwrap();
                 self.supervisor.states().into_iter().map(|s| s.id).filter(|id| est_instance(m, id)).collect()
             }
+            Group::Mail => vec![MAILPIT.into()],
         };
         futures_util::future::join_all(ids.iter().map(|id| self.supervisor.stop(id))).await;
         Ok(())
@@ -328,6 +340,9 @@ impl Orchestrator {
         if actif(&|id| id == NGINX || id == APACHE) {
             g.push(Group::Web);
         }
+        if actif(&|id| id == MAILPIT) {
+            g.push(Group::Mail);
+        }
         g
     }
 
@@ -343,7 +358,7 @@ impl Orchestrator {
         tracing::info!(?groupes, "redémarrage des services en marche");
         self.supervisor.stop_all().await;
         let mut premiere = None;
-        for g in [Group::Mariadb, Group::Mysql, Group::Postgresql, Group::Web, Group::Php] {
+        for g in [Group::Mariadb, Group::Mysql, Group::Postgresql, Group::Mail, Group::Web, Group::Php] {
             // Le web démarre PHP lui-même : PHP seul seulement s'il tournait sans serveur web.
             let lancer = groupes.contains(&g) && !(g == Group::Php && groupes.contains(&Group::Web));
             if lancer {
@@ -359,8 +374,11 @@ impl Orchestrator {
     /// Continue même si un groupe échoue et renvoie la première erreur.
     pub async fn start_all(&self, settings: &Settings, installed: &[InstalledPackage]) -> Result<()> {
         let mut premiere = None;
-        for g in [Group::Mariadb, Group::Mysql, Group::Postgresql, Group::Web] {
-            let pkg = g.moteur().map(Moteur::paquet).unwrap_or_else(|| web_software(settings));
+        for g in [Group::Mariadb, Group::Mysql, Group::Postgresql, Group::Mail, Group::Web] {
+            let pkg = match g {
+                Group::Mail => MAILPIT,
+                _ => g.moteur().map(Moteur::paquet).unwrap_or_else(|| web_software(settings)),
+            };
             if !installed.iter().any(|p| p.package == pkg) {
                 continue; // non installé : on l'ignore silencieusement pour « tout démarrer »
             }
@@ -457,6 +475,24 @@ impl Orchestrator {
                 log_file: logs.join(journal).display().to_string(),
                 instances,
             })
+        }))
+        .chain(std::iter::once({
+            // Mailpit : carte toujours affichée (bouton « Installer » s'il manque).
+            let pkg = stack.pick(MAILPIT, None).ok();
+            GroupView {
+                group: Group::Mail,
+                software: MAILPIT.into(),
+                version: pkg.map(|p| p.version.clone()),
+                installed: pkg.is_some(),
+                ports: vec![settings.ports.smtp, settings.ports.mail_web],
+                members: {
+                    let m = members_of(&|id| id == MAILPIT);
+                    if m.is_empty() { vec![StatusEvent { id: MAILPIT.into(), state: ServiceState::Arrete }] } else { m }
+                },
+                state: ServiceState::Arrete,
+                log_file: logs.join("mailpit.log").display().to_string(),
+                instances: vec![],
+            }
         }))
         .map(|mut g| {
             g.state = aggregate(&g.members);

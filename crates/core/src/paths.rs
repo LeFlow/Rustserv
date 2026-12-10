@@ -86,6 +86,28 @@ pub fn slash(p: &Path) -> String {
     p.display().to_string().replace('\\', "/")
 }
 
+/// Extensions jamais ouvertes par « Ouvrir » : l'application associée les **exécuterait**.
+const EXECUTABLES: &[&str] = &["exe", "com", "bat", "cmd", "ps1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msc", "lnk", "scr", "pif", "cpl", "hta", "reg", "jar"];
+
+impl Paths {
+    /// Vérifie qu'un chemin à ouvrir avec l'application Windows associée (php.ini, dossier
+    /// d'un site…) est **réellement** dans le dossier Rustserv et n'est pas un programme.
+    /// Le chemin est résolu (`..`, liens) avant la comparaison : `C:\Rustserv\..\Windows`
+    /// commence par `C:\Rustserv` au sens de `Path::starts_with`, mais n'y est pas.
+    pub fn chemin_ouvrable(&self, chemin: &Path) -> Option<PathBuf> {
+        let reel = std::fs::canonicalize(chemin).ok()?;
+        let racine = std::fs::canonicalize(&self.root).ok()?;
+        if !reel.starts_with(&racine) {
+            return None;
+        }
+        let ext = reel.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+        if reel.is_file() && ext.is_some_and(|e| EXECUTABLES.contains(&e.as_str())) {
+            return None;
+        }
+        Some(chemin.to_path_buf())
+    }
+}
+
 /// Supprime les composants `..` sans exiger que le chemin existe
 /// (contrairement à `canonicalize`, qui ajoute en plus un préfixe `\\?\` gênant).
 fn normalize(p: &Path) -> PathBuf {
@@ -104,6 +126,22 @@ fn normalize(p: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chemin_ouvrable_reste_dans_la_racine() {
+        let t = tempfile::tempdir().unwrap();
+        let racine = t.path().join("Rustserv");
+        let p = Paths::new(&racine);
+        p.ensure_layout().unwrap();
+        std::fs::write(p.etc().join("php.ini"), "").unwrap();
+        std::fs::write(p.www().join("outil.exe"), "").unwrap();
+        std::fs::write(t.path().join("dehors.txt"), "").unwrap();
+        assert!(p.chemin_ouvrable(&p.etc().join("php.ini")).is_some());
+        assert!(p.chemin_ouvrable(&p.www()).is_some());
+        assert!(p.chemin_ouvrable(&racine.join("..").join("dehors.txt")).is_none(), "« .. » sort de la racine");
+        assert!(p.chemin_ouvrable(&p.www().join("outil.exe")).is_none(), "programme refusé");
+        assert!(p.chemin_ouvrable(&p.etc().join("absent.ini")).is_none());
+    }
 
     #[test]
     fn cree_l_arborescence() {

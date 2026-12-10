@@ -12,6 +12,7 @@ pub mod compat;
 pub mod conversion;
 pub mod error;
 pub mod extensions_ops;
+pub mod fichiers;
 pub mod hosts;
 pub mod migration;
 pub mod orchestrator;

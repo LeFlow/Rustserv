@@ -69,7 +69,7 @@ export interface InstallProgress {
 
 // ------------------------------------------------------------ services
 
-export type Groupe = "web" | "php" | "mariadb" | "mysql" | "postgresql";
+export type Groupe = "web" | "php" | "mariadb" | "mysql" | "postgresql" | "mail";
 export type Moteur = "mariadb" | "mysql" | "postgresql";
 
 export type EtatService =
@@ -100,7 +100,7 @@ export interface GroupView {
 
 export interface Settings {
   web_server: "nginx" | "apache";
-  ports: { http: number; https: number; mariadb: number; mysql: number; postgresql: number };
+  ports: { http: number; https: number; mariadb: number; mysql: number; postgresql: number; smtp: number; mail_web: number };
   versions: { nginx: string | null; apache: string | null; mariadb: string | null; mysql: string | null; postgresql: string | null; php: string | null };
   php_pool_size: number;
   /** Sites accessibles depuis les autres appareils du réseau (sinon : ce PC uniquement). */

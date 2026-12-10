@@ -45,8 +45,11 @@
       "php": "PHP (FastCGI)",
       "mariadb": "Base de données MariaDB",
       "mysql": "Base de données MySQL",
-      "postgresql": "Base de données PostgreSQL"
+      "postgresql": "Base de données PostgreSQL",
+      "mail": "E-mails de test (Mailpit)"
     },
+    "mailpit_ouvrir": "Voir les e-mails reçus",
+    "mailpit_aide": "Les e-mails envoyés par PHP (mail(), WordPress, formulaires…) arrivent ici au lieu de partir sur Internet. Pour une application réglée en SMTP : 127.0.0.1, port {port}, sans chiffrement.",
     "etat": {
       "arrete": "Arrêté",
       "demarrage": "Démarrage…",
@@ -212,7 +215,7 @@
     "php_echecs": "Extensions non activées : {liste}"
   },
   "parametres": {
-    "repli": "Votre fichier rustserv.json n'a pas pu être lu : les réglages par défaut sont utilisés.",
+    "repli": "Votre fichier rustserv.json n'a pas pu être lu : les réglages par défaut sont utilisés. L'ancien fichier a été conservé dans le dossier etc/ (rustserv.json.illisible-…) pour pouvoir récupérer vos choix.",
     "serveur_web": "Serveur web",
     "nginx_aide": "léger et rapide, recommandé",
     "apache_aide": "nécessaire pour les fichiers .htaccess (WordPress…)",
@@ -243,7 +246,7 @@
   },
   "catalogue": {
     "mis_a_jour": "Catalogue du {date}",
-    "repli": "Votre fichier catalog.json n'a pas pu être lu : le catalogue intégré est utilisé à la place.",
+    "repli": "Votre fichier catalog.json n'a pas pu être lu : le catalogue intégré est utilisé à la place. L'ancien fichier a été conservé (catalog.json.illisible-…).",
     "installe": "Installé",
     "telechargement": "Téléchargement… {fait} / {total}",
     "telechargement_inconnu": "Téléchargement… {fait}",

@@ -26,11 +26,15 @@ pub struct Ports {
     /// MySQL par défaut : 3307 (MariaDB garde le 3306 historique).
     pub mysql: u16,
     pub postgresql: u16,
+    /// Mailpit : réception SMTP des e-mails envoyés par PHP.
+    pub smtp: u16,
+    /// Mailpit : interface web (http://127.0.0.1:8025).
+    pub mail_web: u16,
 }
 
 impl Default for Ports {
     fn default() -> Self {
-        Self { http: 80, https: 443, mariadb: 3306, mysql: 3307, postgresql: 5432 }
+        Self { http: 80, https: 443, mariadb: 3306, mysql: 3307, postgresql: 5432, smtp: 1025, mail_web: 8025 }
     }
 }
 
@@ -136,7 +140,7 @@ impl Settings {
     pub fn validate(&self) -> Result<()> {
         let invalide = |d: String| Err(Error::ReglagesInvalides { detail: d });
         let p = &self.ports;
-        let tous = [("HTTP", p.http), ("HTTPS", p.https), ("MariaDB", p.mariadb), ("MySQL", p.mysql), ("PostgreSQL", p.postgresql)];
+        let tous = [("HTTP", p.http), ("HTTPS", p.https), ("MariaDB", p.mariadb), ("MySQL", p.mysql), ("PostgreSQL", p.postgresql), ("Mailpit SMTP", p.smtp), ("Mailpit web", p.mail_web)];
         for (nom, port) in tous {
             if port == 0 {
                 return invalide(format!("le port {nom} ne peut pas être 0"));
@@ -171,7 +175,7 @@ impl Settings {
     pub fn save(&self, paths: &Paths) -> Result<()> {
         let f = paths.settings_file();
         let json = serde_json::to_string_pretty(self).map_err(|e| Error::Interne(e.to_string()))?;
-        std::fs::write(&f, json).map_err(|e| Error::fichier(&f, e))
+        crate::fichiers::ecrire_atomique(&f, json.as_bytes()).map_err(|e| Error::fichier(&f, e))
     }
 }
 

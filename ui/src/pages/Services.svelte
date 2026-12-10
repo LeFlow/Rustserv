@@ -199,6 +199,14 @@
       </div>
     {/if}
 
+    {#if g.group === "mail" && g.installed}
+      <!-- Mailpit : e-mails capturés (ports : SMTP puis interface web). -->
+      <div class="bas">
+        <button disabled={!enMarche(g)} onclick={() => openUrl(`http://127.0.0.1:${g.ports[1]}/`)}>📬 {t("services.mailpit_ouvrir")}</button>
+        <span class="muted petit">{t("services.mailpit_aide", { port: g.ports[0] })}</span>
+      </div>
+    {/if}
+
     {#if journaux[g.group] != null}
       <pre class="journal mono">{journaux[g.group] || t("services.journal_vide")}</pre>
       <p class="muted mono petit">{g.log_file}</p>

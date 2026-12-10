@@ -37,14 +37,18 @@ impl AppState {
         let (catalog, catalog_warning) = match Catalog::load_or_init(&paths) {
             Ok(c) => (c, None),
             Err(e) => {
-                tracing::error!(erreur = %e, "catalog.json illisible, utilisation du catalogue intégré");
+                // Mis de côté : la prochaine recherche de mises à jour ne doit pas l'écraser.
+                let copie = rustserv_core::fichiers::mettre_de_cote(&paths.catalog_file());
+                tracing::error!(erreur = %e, ?copie, "catalog.json illisible, utilisation du catalogue intégré");
                 (Catalog::embedded()?, serde_json::to_value(&e).ok())
             }
         };
         let (settings, settings_warning) = match Settings::load(&paths) {
             Ok(s) => (s, None),
             Err(e) => {
-                tracing::error!(erreur = %e, "rustserv.json illisible, réglages par défaut");
+                // Mis de côté : le prochain enregistrement ne doit pas effacer les choix par site.
+                let copie = rustserv_core::fichiers::mettre_de_cote(&paths.settings_file());
+                tracing::error!(erreur = %e, ?copie, "rustserv.json illisible, réglages par défaut");
                 (Settings::default(), serde_json::to_value(&e).ok())
             }
         };
