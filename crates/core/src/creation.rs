@@ -101,6 +101,27 @@ pub struct Resultat {
 const DELAI_COMPOSER: u64 = 1200;
 const DELAI_WP: u64 = 600;
 
+/// Réparation automatique (au démarrage d'Apache) : un WordPress sans .htaccess, comme ceux
+/// créés par Rustserv avant cette correction, reçoit le bloc standard ; sinon ses articles
+/// sont introuvables (404) sous Apache. Un .htaccess existant n'est jamais modifié.
+/// Renvoie les sites réparés.
+pub fn reparer_htaccess_wordpress(paths: &Paths, tld: &str) -> Vec<String> {
+    let mut repares = Vec::new();
+    for s in crate::sites::discover(paths, tld).unwrap_or_default() {
+        let f = s.root.join(".htaccess");
+        if s.root.join("wp-includes").join("version.php").exists() && !f.exists() {
+            match std::fs::write(&f, HTACCESS_WORDPRESS) {
+                Ok(()) => repares.push(s.name),
+                Err(e) => tracing::warn!(site = %s.name, erreur = %e, ".htaccess de WordPress non écrit"),
+            }
+        }
+    }
+    if !repares.is_empty() {
+        tracing::info!(sites = ?repares, ".htaccess de WordPress ajouté (permaliens sous Apache)");
+    }
+    repares
+}
+
 /// .htaccess standard de WordPress (permaliens sous Apache).
 const HTACCESS_WORDPRESS: &str = "# BEGIN WordPress\r
 <IfModule mod_rewrite.c>\r
@@ -441,6 +462,25 @@ async fn etapes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reparation_du_htaccess_wordpress() {
+        let t = tempfile::tempdir().unwrap();
+        let paths = Paths::new(t.path());
+        for s in ["blog", "perso", "laravel"] {
+            std::fs::create_dir_all(paths.www().join(s)).unwrap();
+        }
+        for s in ["blog", "perso"] {
+            std::fs::create_dir_all(paths.www().join(s).join("wp-includes")).unwrap();
+            std::fs::write(paths.www().join(s).join("wp-includes").join("version.php"), "<?php").unwrap();
+        }
+        std::fs::write(paths.www().join("perso").join(".htaccess"), "# à moi").unwrap();
+        assert_eq!(reparer_htaccess_wordpress(&paths, "test"), ["blog"]);
+        assert!(std::fs::read_to_string(paths.www().join("blog").join(".htaccess")).unwrap().contains("RewriteRule . /index.php [L]"));
+        assert_eq!(std::fs::read_to_string(paths.www().join("perso").join(".htaccess")).unwrap(), "# à moi", "fichier existant intact");
+        assert!(!paths.www().join("laravel").join(".htaccess").exists(), "seulement WordPress");
+        assert!(reparer_htaccess_wordpress(&paths, "test").is_empty(), "une seule fois");
+    }
 
     fn base(moteur: Moteur, version: &str, port: u16) -> BaseCible {
         BaseCible { moteur, version: version.into(), port, client: PathBuf::new() }

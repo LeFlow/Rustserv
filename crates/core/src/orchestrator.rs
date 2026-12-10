@@ -148,6 +148,9 @@ impl Orchestrator {
                     WebServer::Apache => NGINX,
                 };
                 self.supervisor.stop(autre).await?;
+                if settings.web_server == WebServer::Apache {
+                    crate::creation::reparer_htaccess_wordpress(&self.paths, &settings.tld);
+                }
                 Box::pin(self.start(Group::Php, settings, installed)).await?;
                 let spec = self.build(settings, installed, |st| Ok(vec![st.web_server()?])).await?;
                 self.start_specs(spec).await

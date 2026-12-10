@@ -92,7 +92,8 @@ Dossier portable : `bin/ etc/ data/ www/ ssl/ logs/ tmp/ sauvegardes/ catalog.js
 - Base : nom = nom du site avec `_` (`mon-site` → `mon_site`, puis `_2`…). WordPress + PostgreSQL refusé ;
   Laravel/Symfony + PostgreSQL : `pgsql`/`pdo_pgsql` activées dans le PHP du site.
 - WordPress : `.htaccess` standard écrit s'il manque (WP-CLI `rewrite --hard` ne l'écrit pas en CLI →
-  articles en 404 sous Apache).
+  articles en 404 sous Apache). Réparation auto à chaque démarrage d'Apache
+  (`reparer_htaccess_wordpress`, WordPress sans .htaccess seulement ; un fichier existant n'est jamais touché).
 - **WordPress téléchargé par Rustserv**, pas par `wp core download` : WP-CLI décompresse dans
   tmp/ où les chemins de WP 7 dépassent 260 caractères, et se rabat sur un `tar` hors PATH.
   API `version-check/1.7` → zip `downloads.wordpress.org/release/` (HTTPS, **SHA-1** publié : pas de
